@@ -6,6 +6,7 @@ import (
 
 	"github.com/graphql-go/graphql"
 	"github.com/ortelius/ortelius/v12/database"
+	"github.com/ortelius/ortelius/v12/graphql/modules/products"
 	"github.com/ortelius/ortelius/v12/restapi/modules/auth"
 )
 
@@ -35,10 +36,11 @@ func ResolveMyFavoriteOrgs(db database.DBConnection, ctx context.Context) ([]str
 		return nil, fmt.Errorf("failed to load user: %w", err)
 	}
 
-	if user.FavoriteOrgs == nil {
+	favorites := products.MonitorExistingComponents(ctx, db, user)
+	if favorites == nil {
 		return []string{}, nil
 	}
-	return user.FavoriteOrgs, nil
+	return favorites, nil
 }
 
 // ResolveToggleFavoriteOrg adds orgName to the authenticated user's

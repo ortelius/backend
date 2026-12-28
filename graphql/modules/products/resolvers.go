@@ -207,7 +207,7 @@ FOR r IN release
 	FILTER @version == @latest OR r.version == @version
 	FILTER r.is_public == true OR r.org IN @userOrgs
 	LIMIT 1
-	RETURN r._key
+	RETURN r.org != null ? r.org : ""
 `
 
 // A repository registered for scanning can be added before its first release is
@@ -370,6 +370,8 @@ func createProduct(ctx context.Context, db database.DBConnection, name, descript
 	if err != nil {
 		return nil, fmt.Errorf("failed to create product: %w", err)
 	}
+	// A new product has nothing to catch up on.
+	markMonitored(ctx, db, []string{meta.Key})
 	return productDetail(ctx, db, user, meta.Key)
 }
 
@@ -420,6 +422,7 @@ func changeRelease(ctx context.Context, db database.DBConnection, key, name, ver
 	}
 
 	aql := removeQuery
+	org := "" // the added component's organization
 	if add {
 		aql = addQuery
 		visible, err := query[string](ctx, db, visibleQuery, map[string]interface{}{
@@ -428,7 +431,9 @@ func changeRelease(ctx context.Context, db database.DBConnection, key, name, ver
 		if err != nil {
 			return nil, err
 		}
-		if len(visible) == 0 {
+		if len(visible) > 0 {
+			org = visible[0]
+		} else {
 			tracked := []string{}
 			if version == model.LatestVersion {
 				tracked, err = query[string](ctx, db, trackedQuery, map[string]interface{}{"name": name})
@@ -440,6 +445,7 @@ func changeRelease(ctx context.Context, db database.DBConnection, key, name, ver
 				return nil, fmt.Errorf("release not found")
 			}
 			name = tracked[0]
+			org, _, _ = strings.Cut(name, "/")
 		}
 	}
 
@@ -455,5 +461,6 @@ func changeRelease(ctx context.Context, db database.DBConnection, key, name, ver
 	if len(updated) == 0 {
 		return nil, fmt.Errorf("product not found")
 	}
+	monitorOrg(ctx, db, user, org) // empty when removing
 	return productDetail(ctx, db, user, key)
 }
