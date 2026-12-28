@@ -3,6 +3,7 @@ package releases
 
 import (
 	"context"
+	"log"
 	"encoding/json"
 	"net/url"
 
@@ -760,6 +761,11 @@ func ResolveOrgAggregatedReleases(db database.DBConnection, severity string, use
 				"endpoint_type_counts":      []interface{}{},
 			})
 		}
+	}
+
+	// A missing status must not take the organization list down with it.
+	if err := addScanErrors(ctx, db, results, userOrgs); err != nil {
+		log.Printf("could not read scan failures: %v", err)
 	}
 
 	return results, nil

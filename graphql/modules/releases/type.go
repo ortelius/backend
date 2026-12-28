@@ -135,6 +135,8 @@ var OrgAggregatedReleaseType = graphql.NewObject(graphql.ObjectConfig{
 		"synced_endpoint_count":     &graphql.Field{Type: graphql.Int},
 		"vulnerability_count_delta": &graphql.Field{Type: graphql.Int},
 		"pending_scan":              &graphql.Field{Type: graphql.Boolean},
+		// Repositories the scanner could not finish, as "owner/name: reason".
+		"scan_errors": &graphql.Field{Type: graphql.NewList(graphql.String)},
 		// NEW: per-type endpoint breakdown for org card badges
 		"endpoint_type_counts": &graphql.Field{Type: graphql.NewList(EndpointTypeCountType)},
 		// Null when the org has no synced deployments yet.
