@@ -31,11 +31,22 @@ FOR p IN product
 	FILTER p._key == @key AND p.userid == @userid
 	LIMIT 1
 	LET releases = (
-		FOR item IN (p.releases || [])
+		FOR item IN (p.releases || [])` + releaseSummary + `
+	)
+	RETURN {
+		key: p._key, name: p.name, description: p.description,
+		release_count: LENGTH(releases), updated_at: p.updated_at, releases: releases
+	}
+`
+
+// releaseSummary is the body of a loop over items of {name, version, org?}. It
+// returns the summary card figures for the release each item refers to.
+const releaseSummary = `
 			LET r = FIRST(
 				FOR rel IN release
 					FILTER rel.name == item.name
 					FILTER item.version == @latest OR rel.version == item.version
+					FILTER item.org == null OR rel.org == item.org
 					FILTER rel.is_public == true OR rel.org IN @userOrgs
 					SORT rel.is_latest == true DESC, rel.version_major DESC, rel.version_minor DESC,
 						rel.version_patch DESC, rel.builddate DESC, rel.version DESC
@@ -49,6 +60,71 @@ FOR p IN product
 						AGGREGATE rating = MAX(e.severity_rating)
 					RETURN UPPER(rating)
 			)
+			LET dependency_count = r == null ? 0 : LENGTH(
+				FOR s IN release2sbom
+					FILTER s._from == r._id
+					LIMIT 1
+					FOR edge IN sbom2purl
+						FILTER edge._from == s._to
+						COLLECT purl = edge.full_purl
+						RETURN 1
+			)
+			// Open vulnerabilities published after this release was built.
+			LET build_ts = r != null AND r.builddate != null AND DATE_TIMESTAMP(r.builddate) > DATE_TIMESTAMP("2000-01-01")
+				? DATE_TIMESTAMP(r.builddate)
+				: null
+			LET since = build_ts == null ? [] : (
+				FOR e IN release2cve
+					FILTER e._from == r._id
+					LET pub = DOCUMENT(e._to).published
+					FILTER pub != null AND DATE_TIMESTAMP(pub) > build_ts
+					COLLECT cve = e.cve_id, package = e.package_purl
+						AGGREGATE rating = MAX(e.severity_rating), published = MIN(DATE_TIMESTAMP(pub))
+					RETURN { sev: UPPER(rating), published }
+			)
+			// The version of this component currently synced to each endpoint,
+			// limited to versions the user is allowed to see.
+			LET deployed = r == null ? [] : (
+				FOR s IN sync
+					FILTER s.release_name == item.name
+					COLLECT endpoint = s.endpoint_name AGGREGATE synced = MAX(s.synced_at)
+					LET version = FIRST(
+						FOR s2 IN sync
+							FILTER s2.release_name == item.name
+							FILTER s2.endpoint_name == endpoint AND s2.synced_at == synced
+							LIMIT 1
+							RETURN s2.release_version
+					)
+					FILTER LENGTH(
+						FOR v IN release
+							FILTER v.name == item.name AND v.version == version AND v.org == r.org
+							FILTER v.is_public == true OR v.org IN @userOrgs
+							LIMIT 1
+							RETURN 1
+					) > 0
+					RETURN { endpoint, version, synced }
+			)
+			LET open_new = (
+				FOR d IN deployed
+					FOR l IN cve_lifecycle
+						FILTER l.endpoint_name == d.endpoint
+						FILTER l.release_name == item.name
+						FILTER l.introduced_version == d.version
+						FILTER l.endpoint_name != "_release_tracking_"
+						FILTER l.is_remediated == false
+						FILTER l.disclosed_after_deployment == true
+						RETURN {
+							endpoint: d.endpoint, cve: l.cve_id, package: l.package,
+							sev: UPPER(l.severity_rating),
+							ts: DATE_TIMESTAMP(l.root_introduced_at != null ? l.root_introduced_at : l.introduced_at)
+						}
+			)
+			// Counted once per CVE + package, however many endpoints have it.
+			LET deployed_new = (
+				FOR o IN open_new
+					COLLECT cve = o.cve, package = o.package INTO g = o.sev
+					RETURN g[0]
+			)
 			SORT item.name, item.version
 			RETURN {
 				name: item.name,
@@ -59,14 +135,43 @@ FOR p IN product
 				critical: LENGTH(severities[* FILTER CURRENT == "CRITICAL"]),
 				high: LENGTH(severities[* FILTER CURRENT == "HIGH"]),
 				medium: LENGTH(severities[* FILTER CURRENT == "MEDIUM"]),
-				low: LENGTH(severities[* FILTER CURRENT == "LOW"])
+				low: LENGTH(severities[* FILTER CURRENT == "LOW"]),
+				dependency_count: dependency_count,
+				synced_endpoint_count: LENGTH(deployed),
+				since_publish: build_ts == null ? null : {
+					new_total: LENGTH(since),
+					new_critical: LENGTH(since[* FILTER CURRENT.sev == "CRITICAL"]),
+					new_high: LENGTH(since[* FILTER CURRENT.sev == "HIGH"]),
+					new_medium: LENGTH(since[* FILTER CURRENT.sev == "MEDIUM"]),
+					new_low: LENGTH(since[* FILTER CURRENT.sev == "LOW"]),
+					last_published: DATE_ISO8601(build_ts),
+					oldest_unresolved_days: LENGTH(since) == 0 ? null : DATE_DIFF(MIN(since[*].published), DATE_NOW(), "d")
+				},
+				// known_exploited and fixes_available have no data source yet.
+				post_deployment: LENGTH(deployed) == 0 ? null : {
+					new_total: LENGTH(deployed_new),
+					new_critical: LENGTH(deployed_new[* FILTER CURRENT == "CRITICAL"]),
+					new_high: LENGTH(deployed_new[* FILTER CURRENT == "HIGH"]),
+					new_medium: LENGTH(deployed_new[* FILTER CURRENT == "MEDIUM"]),
+					new_low: LENGTH(deployed_new[* FILTER CURRENT == "LOW"]),
+					known_exploited: null,
+					impacted_endpoints: LENGTH(UNIQUE(open_new[*].endpoint)),
+					fixes_available: null,
+					last_deployment: MAX(deployed[*].synced),
+					oldest_unresolved_days: LENGTH(open_new) == 0 ? null : DATE_DIFF(MIN(open_new[*].ts), DATE_NOW(), "d")
+				}
 			}
-	)
-	RETURN {
-		key: p._key, name: p.name, description: p.description,
-		release_count: LENGTH(releases), updated_at: p.updated_at, releases: releases
-	}
 `
+
+// The latest release of each project in an organization.
+const orgQuery = `
+FOR item IN (
+	FOR rel IN release
+		FILTER rel.org == @org
+		FILTER rel.is_public == true OR rel.org IN @userOrgs
+		COLLECT name = rel.name
+		RETURN { name, org: @org, version: @latest }
+)` + releaseSummary
 
 // One row per release name, so the limit counts releases rather than versions.
 // Versions are listed newest first, starting with the one marked is_latest.
@@ -118,6 +223,13 @@ FOR p IN product
 		releases: REMOVE_VALUE(p.releases || [], @release),
 		updated_at: @now
 	} IN product
+	RETURN NEW._key
+`
+
+const updateQuery = `
+FOR p IN product
+	FILTER p._key == @key AND p.userid == @userid
+	UPDATE p WITH { name: @name, description: @description, updated_at: @now } IN product
 	RETURN NEW._key
 `
 
@@ -193,6 +305,24 @@ func getProduct(ctx context.Context, db database.DBConnection, key string) (inte
 	return productDetail(ctx, db, user, key)
 }
 
+// orgComponents summarizes an organization's projects. Signed-out visitors only
+// get public releases.
+func orgComponents(ctx context.Context, db database.DBConnection, org string) (interface{}, error) {
+	userOrgs := []string{}
+	if ctx != nil {
+		if username, _ := ctx.Value(auth.UserKey).(string); username != "" {
+			user, err := currentUser(ctx, db)
+			if err != nil {
+				return nil, err
+			}
+			userOrgs = user.Orgs
+		}
+	}
+	return query[map[string]interface{}](ctx, db, orgQuery, map[string]interface{}{
+		"org": org, "userOrgs": userOrgs, "latest": model.LatestVersion,
+	})
+}
+
 func releaseCandidates(ctx context.Context, db database.DBConnection, search string) (interface{}, error) {
 	user, err := currentUser(ctx, db)
 	if err != nil {
@@ -225,6 +355,29 @@ func createProduct(ctx context.Context, db database.DBConnection, name, descript
 		return nil, fmt.Errorf("failed to create product: %w", err)
 	}
 	return productDetail(ctx, db, user, meta.Key)
+}
+
+func updateProduct(ctx context.Context, db database.DBConnection, key, name, description string) (interface{}, error) {
+	user, err := currentUser(ctx, db)
+	if err != nil {
+		return nil, err
+	}
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return nil, fmt.Errorf("name is required")
+	}
+	updated, err := query[string](ctx, db, updateQuery, map[string]interface{}{
+		"key": key, "userid": user.Key, "name": name,
+		"description": strings.TrimSpace(description),
+		"now":         time.Now().UTC().Format(time.RFC3339),
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(updated) == 0 {
+		return nil, fmt.Errorf("product not found")
+	}
+	return productDetail(ctx, db, user, key)
 }
 
 func deleteProduct(ctx context.Context, db database.DBConnection, key string) (interface{}, error) {

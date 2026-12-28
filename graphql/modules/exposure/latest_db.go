@@ -15,7 +15,9 @@ import (
 // publication date.
 const latestReleaseQuery = `
 FOR r IN release
-	FILTER (@mine ? r.org IN @userOrgs : r.is_public == true)
+	FILTER @names == null
+		? (@mine ? r.org IN @userOrgs : r.is_public == true)
+		: (r.name IN @names AND (r.is_public == true OR r.org IN @userOrgs))
 	FILTER @org == "" OR r.org == @org
 	FILTER @project == "" OR r.name == @project
 	LET bts = (r.builddate != null AND DATE_TIMESTAMP(r.builddate) > DATE_TIMESTAMP("2000-01-01"))
@@ -44,7 +46,9 @@ FOR r IN release
 // row in the sync collection (release name and version, endpoint, synced_at).
 const latestDeploymentQuery = `
 FOR r IN release
-	FILTER (@mine ? r.org IN @userOrgs : r.is_public == true)
+	FILTER @names == null
+		? (@mine ? r.org IN @userOrgs : r.is_public == true)
+		: (r.name IN @names AND (r.is_public == true OR r.org IN @userOrgs))
 	FILTER @org == "" OR r.org == @org
 	FILTER @project == "" OR r.name == @project
 	LET lastSync = FIRST(
@@ -96,6 +100,7 @@ func loadLatest(ctx context.Context, db database.DBConnection, query string, p P
 	cursor, err := db.Database.Query(ctx, query, &arangodb.QueryOptions{
 		BindVars: map[string]interface{}{
 			"mine":     p.Mine,
+			"names":    p.Names,
 			"userOrgs": userOrgs,
 			"org":      p.Org,
 			"project":  p.Project,

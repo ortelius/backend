@@ -4,6 +4,7 @@ package dashboard
 import (
 	"github.com/graphql-go/graphql"
 	"github.com/ortelius/ortelius/v12/database"
+	"github.com/ortelius/ortelius/v12/util"
 )
 
 // GetQueryFields returns the dashboard queries to be mounted in the root schema
@@ -42,13 +43,14 @@ func GetQueryFields(db database.DBConnection) graphql.Fields {
 		"dashboardVulnerabilityTrend": &graphql.Field{
 			Type: graphql.NewList(VulnerabilityTrendType),
 			Args: graphql.FieldConfigArgument{
-				"days": &graphql.ArgumentConfig{Type: graphql.Int, DefaultValue: 90},
-				"org":  &graphql.ArgumentConfig{Type: graphql.String, DefaultValue: ""},
+				"days":  &graphql.ArgumentConfig{Type: graphql.Int, DefaultValue: 90},
+				"org":   &graphql.ArgumentConfig{Type: graphql.String, DefaultValue: ""},
+				"names": &graphql.ArgumentConfig{Type: graphql.NewList(graphql.NewNonNull(graphql.String))},
 			},
 			Resolve: func(p graphql.ResolveParams) (interface{}, error) {
 				days := p.Args["days"].(int)
 				org := p.Args["org"].(string)
-				return ResolveVulnerabilityTrend(db, days, org)
+				return ResolveVulnerabilityTrend(db, days, org, util.StringList(p.Args["names"]))
 			},
 		},
 		// Section 5: Aggregated Endpoint Status with Deltas
@@ -57,11 +59,12 @@ func GetQueryFields(db database.DBConnection) graphql.Fields {
 			Args: graphql.FieldConfigArgument{
 				"limit": &graphql.ArgumentConfig{Type: graphql.Int, DefaultValue: 100},
 				"org":   &graphql.ArgumentConfig{Type: graphql.String, DefaultValue: ""},
+				"names": &graphql.ArgumentConfig{Type: graphql.NewList(graphql.NewNonNull(graphql.String))},
 			},
 			Resolve: func(p graphql.ResolveParams) (interface{}, error) {
 				limit := p.Args["limit"].(int)
 				org := p.Args["org"].(string)
-				return ResolveDashboardGlobalStatus(db, limit, org)
+				return ResolveDashboardGlobalStatus(db, limit, org, util.StringList(p.Args["names"]))
 			},
 		},
 
@@ -74,13 +77,14 @@ func GetQueryFields(db database.DBConnection) graphql.Fields {
 			Type: MTTRAnalysisType,
 			Args: graphql.FieldConfigArgument{
 				// Default 180 days matches "Rolling 180-day MTTR" from dashboard-layout.md
-				"days": &graphql.ArgumentConfig{Type: graphql.Int, DefaultValue: 180},
-				"org":  &graphql.ArgumentConfig{Type: graphql.String, DefaultValue: ""},
+				"days":  &graphql.ArgumentConfig{Type: graphql.Int, DefaultValue: 180},
+				"org":   &graphql.ArgumentConfig{Type: graphql.String, DefaultValue: ""},
+				"names": &graphql.ArgumentConfig{Type: graphql.NewList(graphql.NewNonNull(graphql.String))},
 			},
 			Resolve: func(p graphql.ResolveParams) (interface{}, error) {
 				days := p.Args["days"].(int)
 				org := p.Args["org"].(string)
-				return ResolveMTTR(db, days, org)
+				return ResolveMTTR(db, days, org, util.StringList(p.Args["names"]))
 			},
 		},
 	}

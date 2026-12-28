@@ -13,8 +13,9 @@ type Params struct {
 	Org                 string // software collection = Ortelius org
 	Ecosystem           string // purl type, e.g. "npm"
 	Severities          []string
-	Mine                bool   // true = "My Software", false = all monitored public software
-	Dependency          string // "all", "direct" or "transitive"
+	Mine                bool     // true = "My Software", false = all monitored public software
+	Names               []string // a product's components; nil means no product filter
+	Dependency          string   // "all", "direct" or "transitive"
 	IncludeAssociations bool
 	Username            string
 }

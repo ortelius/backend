@@ -3,6 +3,7 @@ package products
 import (
 	"github.com/graphql-go/graphql"
 	"github.com/ortelius/ortelius/v12/database"
+	"github.com/ortelius/ortelius/v12/graphql/modules/releases"
 )
 
 var releaseType = graphql.NewObject(graphql.ObjectConfig{
@@ -18,6 +19,11 @@ var releaseType = graphql.NewObject(graphql.ObjectConfig{
 		"high":             &graphql.Field{Type: graphql.Int},
 		"medium":           &graphql.Field{Type: graphql.Int},
 		"low":              &graphql.Field{Type: graphql.Int},
+		// Summary card figures, the same shapes as the organization cards.
+		"dependency_count":      &graphql.Field{Type: graphql.Int},
+		"synced_endpoint_count": &graphql.Field{Type: graphql.Int},
+		"post_deployment":       &graphql.Field{Type: releases.OrgPostDeploymentType},
+		"since_publish":         &graphql.Field{Type: releases.OrgSincePublishType},
 	},
 })
 
@@ -105,6 +111,13 @@ func GetQueryFields(db database.DBConnection) graphql.Fields {
 				return productSuggestions(p.Context, db, arg(p, "key"))
 			},
 		},
+		"orgComponents": &graphql.Field{
+			Type: graphql.NewList(releaseType),
+			Args: graphql.FieldConfigArgument{"org": required()},
+			Resolve: func(p graphql.ResolveParams) (interface{}, error) {
+				return orgComponents(p.Context, db, arg(p, "org"))
+			},
+		},
 		"releaseCandidates": &graphql.Field{
 			Type: graphql.NewList(candidateType),
 			Args: graphql.FieldConfigArgument{"search": required()},
@@ -136,6 +149,13 @@ func GetMutationFields(db database.DBConnection) graphql.Fields {
 			},
 			Resolve: func(p graphql.ResolveParams) (interface{}, error) {
 				return createProduct(p.Context, db, arg(p, "name"), arg(p, "description"))
+			},
+		},
+		"updateProduct": &graphql.Field{
+			Type: productType,
+			Args: graphql.FieldConfigArgument{"key": required(), "name": required(), "description": required()},
+			Resolve: func(p graphql.ResolveParams) (interface{}, error) {
+				return updateProduct(p.Context, db, arg(p, "key"), arg(p, "name"), arg(p, "description"))
 			},
 		},
 		"deleteProduct": &graphql.Field{

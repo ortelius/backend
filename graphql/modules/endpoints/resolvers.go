@@ -432,7 +432,7 @@ func ResolveEndpointDetails(db database.DBConnection, endpointName string) (map[
 //
 // Uses the same fetchReleaseVulnerabilities + countSeverities logic as
 // ResolveEndpointDetails to guarantee identical vulnerability counts.
-func ResolveSyncedEndpoints(db database.DBConnection, limit int, org string) ([]map[string]interface{}, error) {
+func ResolveSyncedEndpoints(db database.DBConnection, limit int, org string, names []string) ([]map[string]interface{}, error) {
 	ctx := context.Background()
 
 	// ========================================================================
@@ -441,7 +441,7 @@ func ResolveSyncedEndpoints(db database.DBConnection, limit int, org string) ([]
 	inventoryQuery := `
 		// Distinct release names come from the release name index (small),
 		// not from scanning every sync row.
-		LET allNames = (FOR r IN release COLLECT n = r.name RETURN n)
+		LET allNames = (FOR r IN release FILTER @names == null OR r.name IN @names COLLECT n = r.name RETURN n)
 
 		FOR endpoint IN endpoint
 			// Release names this endpoint has ever synced: one index-only
@@ -555,6 +555,7 @@ func ResolveSyncedEndpoints(db database.DBConnection, limit int, org string) ([]
 		BindVars: map[string]interface{}{
 			"limit": limit,
 			"org":   org,
+			"names": names,
 		},
 	})
 	if err != nil {
@@ -689,8 +690,8 @@ const criticalHighEndpointLimit = 1000
 //
 // Rows are grouped by endpoint in syncedEndpoints order. Within an endpoint,
 // Critical comes before High, then higher score first.
-func ResolveCriticalHighByEndpoint(db database.DBConnection, org string) ([]map[string]interface{}, error) {
-	endpointList, err := ResolveSyncedEndpoints(db, criticalHighEndpointLimit, org)
+func ResolveCriticalHighByEndpoint(db database.DBConnection, org string, names []string) ([]map[string]interface{}, error) {
+	endpointList, err := ResolveSyncedEndpoints(db, criticalHighEndpointLimit, org, names)
 	if err != nil {
 		return nil, err
 	}

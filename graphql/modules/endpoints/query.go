@@ -4,6 +4,7 @@ package endpoints
 import (
 	"github.com/graphql-go/graphql"
 	"github.com/ortelius/ortelius/v12/database"
+	"github.com/ortelius/ortelius/v12/util"
 )
 
 // GetQueryFields returns the endpoint queries to be mounted in the root schema.
@@ -14,11 +15,14 @@ func GetQueryFields(db database.DBConnection, syncedEndpointType *graphql.Object
 			Args: graphql.FieldConfigArgument{
 				"limit": &graphql.ArgumentConfig{Type: graphql.Int, DefaultValue: 1000},
 				"org":   &graphql.ArgumentConfig{Type: graphql.String, DefaultValue: ""},
+				// Limits endpoints, and their totals, to these releases.
+				"names": &graphql.ArgumentConfig{Type: graphql.NewList(graphql.NewNonNull(graphql.String))},
 			},
 			Resolve: func(p graphql.ResolveParams) (interface{}, error) {
 				limit := p.Args["limit"].(int)
 				org := p.Args["org"].(string)
-				return ResolveSyncedEndpoints(db, limit, org)
+				names := util.StringList(p.Args["names"])
+				return ResolveSyncedEndpoints(db, limit, org, names)
 			},
 		},
 		"endpointDetails": &graphql.Field{
@@ -34,11 +38,12 @@ func GetQueryFields(db database.DBConnection, syncedEndpointType *graphql.Object
 		"criticalHighByEndpoint": &graphql.Field{
 			Type: graphql.NewList(CriticalHighFindingType),
 			Args: graphql.FieldConfigArgument{
-				"org": &graphql.ArgumentConfig{Type: graphql.String, DefaultValue: ""},
+				"org":   &graphql.ArgumentConfig{Type: graphql.String, DefaultValue: ""},
+				"names": &graphql.ArgumentConfig{Type: graphql.NewList(graphql.NewNonNull(graphql.String))},
 			},
 			Resolve: func(p graphql.ResolveParams) (interface{}, error) {
 				org := p.Args["org"].(string)
-				return ResolveCriticalHighByEndpoint(db, org)
+				return ResolveCriticalHighByEndpoint(db, org, util.StringList(p.Args["names"]))
 			},
 		},
 	}

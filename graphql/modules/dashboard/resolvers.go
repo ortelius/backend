@@ -175,7 +175,7 @@ func ResolveTopRisks(db database.DBConnection, assetType string, limit int, org 
 // sync_endpoint_release_synced index (release_name, endpoint_name, synced_at)
 // can satisfy end-to-end: equality on the first two fields, single-direction
 // SORT on the third, LIMIT 1 short-circuits after the first index entry.
-func ResolveVulnerabilityTrend(db database.DBConnection, days int, org string) ([]map[string]interface{}, error) {
+func ResolveVulnerabilityTrend(db database.DBConnection, days int, org string, names []string) ([]map[string]interface{}, error) {
 	ctx := context.Background()
 	if days <= 0 {
 		days = 180
@@ -187,6 +187,7 @@ func ResolveVulnerabilityTrend(db database.DBConnection, days int, org string) (
 		LET orgReleases = (
 			FOR r IN release
 				FILTER @org == "" OR r.org == @org
+				FILTER @names == null OR r.name IN @names
 				RETURN { name: r.name, version: r.version }
 		)
 
@@ -211,7 +212,7 @@ func ResolveVulnerabilityTrend(db database.DBConnection, days int, org string) (
 				)
 
 				// Org filter applied once here, not repeated per day
-				FILTER @org == "" OR { name: releaseName, version } IN orgReleases
+				FILTER (@org == "" AND @names == null) OR { name: releaseName, version } IN orgReleases
 
 				RETURN { endpoint, release: releaseName, version }
 		)
@@ -237,7 +238,7 @@ func ResolveVulnerabilityTrend(db database.DBConnection, days int, org string) (
 		LET sentinel_lifecycle = (
 			FOR r IN cve_lifecycle
 				FILTER r.endpoint_name == "_release_tracking_"
-				FILTER @org == "" OR { name: r.release_name, version: r.introduced_version } IN orgReleases
+				FILTER (@org == "" AND @names == null) OR { name: r.release_name, version: r.introduced_version } IN orgReleases
 				RETURN {
 					severity:       UPPER(r.severity_rating),
 					introduced_ts:  DATE_TIMESTAMP(r.introduced_at),
@@ -319,9 +320,10 @@ func ResolveVulnerabilityTrend(db database.DBConnection, days int, org string) (
 
 	cursor, err := db.Database.Query(ctx, query, &arangodb.QueryOptions{
 		BindVars: map[string]interface{}{
-			"now":  now.Format(time.RFC3339),
-			"days": days,
-			"org":  org,
+			"now":   now.Format(time.RFC3339),
+			"days":  days,
+			"org":   org,
+			"names": names,
 		},
 	})
 	if err != nil {
@@ -345,7 +347,7 @@ func ResolveVulnerabilityTrend(db database.DBConnection, days int, org string) (
 }
 
 // ResolveDashboardGlobalStatus calculates aggregated vulnerability counts and deltas.
-func ResolveDashboardGlobalStatus(db database.DBConnection, _ int, org string) (map[string]interface{}, error) {
+func ResolveDashboardGlobalStatus(db database.DBConnection, _ int, org string, names []string) (map[string]interface{}, error) {
 	ctx := context.Background()
 
 	query := `
@@ -366,6 +368,7 @@ func ResolveDashboardGlobalStatus(db database.DBConnection, _ int, org string) (
 		LET orgReleases = (
 			FOR r IN release
 				FILTER @org == "" OR r.org == @org
+				FILTER @names == null OR r.name IN @names
 				RETURN { name: r.name, version: r.version }
 		)
 
@@ -402,7 +405,7 @@ func ResolveDashboardGlobalStatus(db database.DBConnection, _ int, org string) (
 					FILTER latest != null
 
 					// Org filter applied once per pair, not once per raw sync row
-					FILTER @org == "" OR { name: p.rel, version: latest.v } IN orgReleases
+					FILTER (@org == "" AND @names == null) OR { name: p.rel, version: latest.v } IN orgReleases
 
 					// snapshot_ts stays numeric (DATE_TIMESTAMP) for the downstream
 					// cve_lifecycle comparisons in previous_cves.
@@ -469,6 +472,7 @@ func ResolveDashboardGlobalStatus(db database.DBConnection, _ int, org string) (
 		BindVars: map[string]interface{}{
 			"windowDays": 30,
 			"org":        org,
+			"names":      names,
 		},
 	})
 	if err != nil {
@@ -484,7 +488,7 @@ func ResolveDashboardGlobalStatus(db database.DBConnection, _ int, org string) (
 }
 
 // ResolveMTTR calculates comprehensive metrics using root_introduced_at for cross-version duration accuracy.
-func ResolveMTTR(db database.DBConnection, days int, org string) (map[string]interface{}, error) {
+func ResolveMTTR(db database.DBConnection, days int, org string, names []string) (map[string]interface{}, error) {
 	ctx := context.Background()
 	if days <= 0 {
 		days = 180
@@ -508,6 +512,7 @@ func ResolveMTTR(db database.DBConnection, days int, org string) (map[string]int
 		LET orgReleases = (
 			FOR r IN release
 				FILTER @org == "" OR r.org == @org
+				FILTER @names == null OR r.name IN @names
 				RETURN { name: r.name, version: r.version }
 		)
 
@@ -530,7 +535,7 @@ func ResolveMTTR(db database.DBConnection, days int, org string) (map[string]int
 				)
 
 				// Org filter applied once per group (152), not once per raw sync row (94,820)
-				FILTER @org == "" OR { name: release, version } IN orgReleases
+				FILTER (@org == "" AND @names == null) OR { name: release, version } IN orgReleases
 
 				RETURN { endpoint, release, version }
 		)
@@ -570,6 +575,7 @@ func ResolveMTTR(db database.DBConnection, days int, org string) (map[string]int
 			FOR r IN release
 				FILTER r.is_latest == true
 				FILTER @org == "" OR r.org == @org
+				FILTER @names == null OR r.name IN @names
 				RETURN { release: r.name, version: r.version }
 		)
 
@@ -631,7 +637,7 @@ func ResolveMTTR(db database.DBConnection, days int, org string) (map[string]int
 				LET true_introduced_at = MIN(grp[*].root_introduced_at != null ? grp[*].root_introduced_at : grp[*].introduced_at)
 
 				// Org filter — reuses orgReleases instead of a separate correlated lookup
-				FILTER @org == "" OR { name: release_name, version: canonical.introduced_version } IN orgReleases
+				FILTER (@org == "" AND @names == null) OR { name: release_name, version: canonical.introduced_version } IN orgReleases
 
 				LET ep_type = HAS(ep_map, endpoint_name) ? ep_map[endpoint_name] : "unknown"
 				LET is_high_risk = (ep_type == "mission_asset")
@@ -753,7 +759,7 @@ func ResolveMTTR(db database.DBConnection, days int, org string) (map[string]int
 	`
 
 	cursor, err := db.Database.Query(ctx, query, &arangodb.QueryOptions{
-		BindVars: map[string]interface{}{"cutoffTimestamp": cutoffTimestamp, "org": org},
+		BindVars: map[string]interface{}{"cutoffTimestamp": cutoffTimestamp, "org": org, "names": names},
 	})
 	if err != nil {
 		return nil, err

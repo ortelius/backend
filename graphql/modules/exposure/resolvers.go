@@ -23,6 +23,10 @@ func ResolveReport(db database.DBConnection, p Params) (interface{}, error) {
 	}
 
 	userOrgs, err := loadUserOrgs(ctx, db, p.Username)
+	if p.Names != nil {
+		// Monitoring an organization does not grant access to its private releases.
+		userOrgs, err = loadMemberOrgs(ctx, db, p.Username)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -62,13 +66,22 @@ func toJSON(rep Report) (interface{}, error) {
 	return out, json.Unmarshal(raw, &out)
 }
 
+// loadMemberOrgs returns the organisations the user belongs to.
+func loadMemberOrgs(ctx context.Context, db database.DBConnection, username string) ([]string, error) {
+	return queryOrgs(ctx, db, username, `FOR u IN users FILTER u.username == @username LIMIT 1 RETURN u.orgs || []`)
+}
+
 // loadUserOrgs returns the organisations behind "My Software": the ones the
 // user belongs to plus the ones they monitor (favorite orgs).
 func loadUserOrgs(ctx context.Context, db database.DBConnection, username string) ([]string, error) {
+	return queryOrgs(ctx, db, username, `FOR u IN users FILTER u.username == @username LIMIT 1 RETURN UNION_DISTINCT(u.orgs || [], u.favorite_orgs || [])`)
+}
+
+func queryOrgs(ctx context.Context, db database.DBConnection, username, aql string) ([]string, error) {
 	if username == "" {
 		return nil, nil
 	}
-	cursor, err := db.Database.Query(ctx, `FOR u IN users FILTER u.username == @username LIMIT 1 RETURN UNION_DISTINCT(u.orgs || [], u.favorite_orgs || [])`,
+	cursor, err := db.Database.Query(ctx, aql,
 		&arangodb.QueryOptions{BindVars: map[string]interface{}{"username": username}})
 	if err != nil {
 		return nil, err
@@ -94,7 +107,9 @@ func loadUserOrgs(ctx context.Context, db database.DBConnection, username string
 // package URL of every SBOM was the most expensive step and no filter uses it.
 const releaseQuery = `
 FOR r IN release
-	FILTER (@mine ? r.org IN @userOrgs : r.is_public == true)
+	FILTER @names == null
+		? (@mine ? r.org IN @userOrgs : r.is_public == true)
+		: (r.name IN @names AND (r.is_public == true OR r.org IN @userOrgs))
 	FILTER @org == "" OR r.org == @org
 	FILTER @project == "" OR r.name == @project
 	LET bts = (r.builddate != null AND DATE_TIMESTAMP(r.builddate) > DATE_TIMESTAMP("2000-01-01"))
@@ -144,6 +159,7 @@ func loadReleases(ctx context.Context, db database.DBConnection, p Params, userO
 	cursor, err := db.Database.Query(ctx, releaseQuery, &arangodb.QueryOptions{
 		BindVars: map[string]interface{}{
 			"mine":     p.Mine,
+			"names":    p.Names,
 			"userOrgs": userOrgs,
 			"org":      p.Org,
 			"project":  p.Project,

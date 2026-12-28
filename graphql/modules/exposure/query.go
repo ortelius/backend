@@ -4,6 +4,7 @@ import (
 	"github.com/graphql-go/graphql"
 	"github.com/ortelius/ortelius/v12/database"
 	"github.com/ortelius/ortelius/v12/restapi/modules/auth"
+	"github.com/ortelius/ortelius/v12/util"
 )
 
 // JSONScalar passes an already-built JSON value through GraphQL unchanged. The
@@ -48,6 +49,7 @@ func GetQueryFields(db database.DBConnection) graphql.Fields {
 				"mine":                &graphql.ArgumentConfig{Type: graphql.Boolean, DefaultValue: false},
 				"dependency":          &graphql.ArgumentConfig{Type: graphql.String, DefaultValue: "all"},
 				"includeAssociations": &graphql.ArgumentConfig{Type: graphql.Boolean, DefaultValue: false},
+				"names":               &graphql.ArgumentConfig{Type: graphql.NewList(graphql.NewNonNull(graphql.String))},
 			},
 			Resolve: func(p graphql.ResolveParams) (interface{}, error) {
 				params := Params{
@@ -66,6 +68,10 @@ func GetQueryFields(db database.DBConnection) graphql.Fields {
 				}
 				// "My Software" needs a signed-in user.
 				if params.Mine && params.Username == "" {
+					params.Mine = false
+				}
+				// A product report replaces the "My Software" scope.
+				if params.Names = util.StringList(p.Args["names"]); params.Names != nil {
 					params.Mine = false
 				}
 				return ResolveReport(db, params)
