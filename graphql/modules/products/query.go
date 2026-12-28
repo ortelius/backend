@@ -15,6 +15,8 @@ var releaseType = graphql.NewObject(graphql.ObjectConfig{
 		"resolved_version": &graphql.Field{Type: graphql.String},
 		"org":              &graphql.Field{Type: graphql.String},
 		"available":        &graphql.Field{Type: graphql.Boolean},
+		// Registered for scanning, with no release imported yet.
+		"pending": &graphql.Field{Type: graphql.Boolean},
 		"critical":         &graphql.Field{Type: graphql.Int},
 		"high":             &graphql.Field{Type: graphql.Int},
 		"medium":           &graphql.Field{Type: graphql.Int},

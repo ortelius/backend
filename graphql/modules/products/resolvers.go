@@ -132,6 +132,13 @@ const releaseSummary = `
 				resolved_version: r.version,
 				org: r.org,
 				available: r != null,
+				// Registered for scanning, with no release imported yet.
+				pending: r == null AND LENGTH(
+					FOR t IN system_tracked_repos
+						FILTER CONCAT(t.owner, "/", t.name) == item.name
+						LIMIT 1
+						RETURN 1
+				) > 0,
 				critical: LENGTH(severities[* FILTER CURRENT == "CRITICAL"]),
 				high: LENGTH(severities[* FILTER CURRENT == "HIGH"]),
 				medium: LENGTH(severities[* FILTER CURRENT == "MEDIUM"]),
@@ -201,6 +208,15 @@ FOR r IN release
 	FILTER r.is_public == true OR r.org IN @userOrgs
 	LIMIT 1
 	RETURN r._key
+`
+
+// A repository registered for scanning can be added before its first release is
+// imported. The stored spelling is returned, because releases are named by it.
+const trackedQuery = `
+FOR t IN system_tracked_repos
+	FILTER LOWER(CONCAT(t.owner, "/", t.name)) == LOWER(@name)
+	LIMIT 1
+	RETURN CONCAT(t.owner, "/", t.name)
 `
 
 const addQuery = `
@@ -413,7 +429,17 @@ func changeRelease(ctx context.Context, db database.DBConnection, key, name, ver
 			return nil, err
 		}
 		if len(visible) == 0 {
-			return nil, fmt.Errorf("release not found")
+			tracked := []string{}
+			if version == model.LatestVersion {
+				tracked, err = query[string](ctx, db, trackedQuery, map[string]interface{}{"name": name})
+				if err != nil {
+					return nil, err
+				}
+			}
+			if len(tracked) == 0 {
+				return nil, fmt.Errorf("release not found")
+			}
+			name = tracked[0]
 		}
 	}
 
