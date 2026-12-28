@@ -19,12 +19,20 @@ func TestBuildSuggestions(t *testing.T) {
 		{Name: "Other/Lib", Org: "Other", Versions: []string{"1.3.0", "1.2.0"}},
 	})
 
-	if len(rep.Available) != 1 { // sharing an org (acme/job) is not enough
+	if len(rep.Available) != 2 {
 		t.Fatalf("available: %+v", rep.Available)
 	}
-	lib := rep.Available[0]
+	lib, job := rep.Available[0], rep.Available[1]
 	if lib.Name != "Other/Lib" || lib.SBOMVersion != "1.2.0" || lib.High != 1 || lib.PackageCount != 1 {
 		t.Errorf("dependency: %+v", lib)
+	}
+	if job.Name != "acme/job" || job.Org != "acme" || len(job.UsedBy) != 0 {
+		t.Errorf("same org: %+v", job)
+	}
+	lone := buildSuggestions([]productSBOM{{Name: "library/nginx", Org: "library"}},
+		[]candidate{{Name: "test-ssrf", Org: "library"}})
+	if len(lone.Available) != 0 {
+		t.Errorf("library org: %+v", lone.Available)
 	}
 	if len(rep.NotTracked) != 1 || rep.NotTracked[0].Name != "gone/thing" || rep.NotTracked[0].Provider != "github" {
 		t.Errorf("not tracked: %+v", rep.NotTracked)

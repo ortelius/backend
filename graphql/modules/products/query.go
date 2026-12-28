@@ -57,6 +57,7 @@ var suggestedType = graphql.NewObject(graphql.ObjectConfig{
 		"provider":            &graphql.Field{Type: graphql.String},
 		"versions":            &graphql.Field{Type: graphql.NewList(graphql.String)},
 		"sbom_version":        &graphql.Field{Type: graphql.String},
+		"org":                 &graphql.Field{Type: graphql.String},
 		"used_by":             &graphql.Field{Type: graphql.NewList(graphql.String)},
 		"packages":            &graphql.Field{Type: graphql.NewList(graphql.String)},
 		"package_count":       &graphql.Field{Type: graphql.Int},
