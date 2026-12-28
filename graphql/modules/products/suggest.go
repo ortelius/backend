@@ -52,11 +52,11 @@ FOR p IN product
 		}
 `
 
-// Visible releases that either match an SBOM repository or share an org.
+// Visible releases that match a source repository in the product's SBOMs.
 const suggestionQuery = `
 FOR r IN release
 	FILTER r.is_public == true OR r.org IN @userOrgs
-	FILTER r.org IN @orgs OR LOWER(r.name) IN @names
+	FILTER LOWER(r.name) IN @names
 	COLLECT name = r.name, org = r.org, version = r.version
 		AGGREGATE latest = MAX(r.is_latest == true ? 1 : 0), major = MAX(r.version_major),
 			minor = MAX(r.version_minor), patch = MAX(r.version_patch), built = MAX(r.builddate)
@@ -222,27 +222,24 @@ func rank(s []suggested) {
 // and repositories Ortelius has no release for.
 func buildSuggestions(releases []productSBOM, candidates []candidate) suggestionReport {
 	repos, rep := repoEvidence(releases)
-	have, orgs, found := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	have, found := map[string]bool{}, map[string]bool{}
 	for _, r := range releases {
 		have[strings.ToLower(r.Name)] = true
-		orgs[r.Org] = true
 	}
 
 	for _, c := range candidates {
 		key := strings.ToLower(c.Name)
 		found[key] = true
 		e := repos[key]
-		if have[key] || (e == nil && !orgs[c.Org]) {
+		if have[key] || e == nil {
 			continue
 		}
 		s := card(c.Name, e)
 		s.Versions = c.Versions
-		if e != nil {
-			for _, v := range c.Versions { // newest matching version wins
-				if e.versions[strings.TrimPrefix(v, "v")] {
-					s.SBOMVersion = v
-					break
-				}
+		for _, v := range c.Versions { // newest matching version wins
+			if e.versions[strings.TrimPrefix(v, "v")] {
+				s.SBOMVersion = v
+				break
 			}
 		}
 		rep.Available = append(rep.Available, s)
@@ -277,17 +274,12 @@ func productSuggestions(ctx context.Context, db database.DBConnection, key strin
 	}
 
 	repos, _ := repoEvidence(releases)
-	names, orgs := []string{}, []string{}
+	names := []string{}
 	for name := range repos {
 		names = append(names, name)
 	}
-	for _, r := range releases {
-		if r.Org != "" {
-			orgs = append(orgs, r.Org)
-		}
-	}
 	candidates, err := query[candidate](ctx, db, suggestionQuery, map[string]interface{}{
-		"names": names, "orgs": orgs, "userOrgs": user.Orgs,
+		"names": names, "userOrgs": user.Orgs,
 	})
 	if err != nil {
 		return nil, err
