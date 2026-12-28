@@ -265,7 +265,7 @@ func OnboardRepos(db database.DBConnection) fiber.Handler {
 
 		// Import: have the scanner re-scan these repos' most recent releases on
 		// its next run, ignoring the old watermark.
-		if err := resetReleaseWatermarks(ctx, db, onboarded); err != nil {
+		if err := ResetReleaseWatermarks(ctx, db, onboarded); err != nil {
 			errors = append(errors, fmt.Sprintf("failed to request a fresh release scan: %v", err))
 		}
 
@@ -323,7 +323,7 @@ func qualifyGitopsEndpoint(owner, endpoint string) string {
 	return owner + "/" + endpoint
 }
 
-// resetReleaseWatermarks clears the relscanner-job release watermark of the
+// ResetReleaseWatermarks clears the relscanner-job release watermark of the
 // given "owner/repo" repos (metadata/relscanner_state -> processed_releases,
 // keyed "github/<owner>/<repo>"). With no watermark the scanner treats the repo
 // as a fresh one on its next run and scans its most recent releases again,
@@ -331,7 +331,7 @@ func qualifyGitopsEndpoint(owner, endpoint string) string {
 // runs respect it. Called when the user imports a repo or saves its mapping.
 // The scanner merges only the keys it touched when saving its state, so this
 // reset is not overwritten by a run that was already in progress.
-func resetReleaseWatermarks(ctx context.Context, db database.DBConnection, repos []string) error {
+func ResetReleaseWatermarks(ctx context.Context, db database.DBConnection, repos []string) error {
 	if len(repos) == 0 {
 		return nil
 	}
@@ -526,7 +526,7 @@ func UpdateRepoMapping(db database.DBConnection) fiber.Handler {
 			"message": "Mapping saved for " + repo,
 			"mapping": RepoMappingView{ArtifactNamespace: artifact, GitopsEndpoint: gitops},
 		}
-		if err := resetReleaseWatermarks(ctx, db, []string{repo}); err != nil {
+		if err := ResetReleaseWatermarks(ctx, db, []string{repo}); err != nil {
 			resp["warning"] = "mapping saved, but a fresh release scan could not be requested: " + err.Error()
 		}
 		return c.JSON(resp)

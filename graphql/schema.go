@@ -107,6 +107,10 @@ func CreateSchema() (graphql.Schema, error) {
 		mutationFields[k] = v
 	}
 
+	for k, v := range releases.GetMutationFields(db) {
+		mutationFields[k] = v
+	}
+
 	for k, v := range products.GetMutationFields(db) {
 		mutationFields[k] = v
 	}
