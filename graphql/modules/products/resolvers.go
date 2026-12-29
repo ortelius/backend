@@ -170,13 +170,27 @@ const releaseSummary = `
 			}
 `
 
-// The latest release of each project in an organization.
+// The latest release of each project in an organization, followed by the
+// repositories registered for scanning that have no release yet.
 const orgQuery = `
-FOR item IN (
+LET released = (
 	FOR rel IN release
 		FILTER rel.org == @org
 		FILTER rel.is_public == true OR rel.org IN @userOrgs
 		COLLECT name = rel.name
+		RETURN name
+)
+LET known = (FOR name IN released RETURN LOWER(name))
+LET waiting = (
+	FOR t IN system_tracked_repos
+		FILTER LOWER(t.owner) == LOWER(@org) AND t.private != true
+		LET name = CONCAT(t.owner, "/", t.name)
+		FILTER LOWER(name) NOT IN known
+		SORT name
+		RETURN name
+)
+FOR item IN (
+	FOR name IN APPEND(released, waiting)
 		RETURN { name, org: @org, version: @latest }
 )` + releaseSummary
 
