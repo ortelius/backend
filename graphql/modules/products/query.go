@@ -24,6 +24,7 @@ var releaseType = graphql.NewObject(graphql.ObjectConfig{
 		// Summary card figures, the same shapes as the organization cards.
 		"dependency_count":      &graphql.Field{Type: graphql.Int},
 		"synced_endpoint_count": &graphql.Field{Type: graphql.Int},
+		"endpoint_names":        &graphql.Field{Type: graphql.NewList(graphql.String)},
 		"post_deployment":       &graphql.Field{Type: releases.OrgPostDeploymentType},
 		"since_publish":         &graphql.Field{Type: releases.OrgSincePublishType},
 	},
@@ -181,11 +182,13 @@ func GetMutationFields(db database.DBConnection) graphql.Fields {
 			Type: productType,
 			Args: graphql.FieldConfigArgument{
 				"key":       required(),
+				"replace":   &graphql.ArgumentConfig{Type: graphql.Boolean},
 				"endpoints": &graphql.ArgumentConfig{Type: graphql.NewNonNull(graphql.NewList(graphql.NewNonNull(mapping)))},
 			},
 			Resolve: func(p graphql.ResolveParams) (interface{}, error) {
 				raw, _ := p.Args["endpoints"].([]interface{})
-				return addEndpoints(p.Context, db, arg(p, "key"), raw)
+				replace, _ := p.Args["replace"].(bool)
+				return addEndpoints(p.Context, db, arg(p, "key"), raw, replace)
 			},
 		},
 		"createProduct": &graphql.Field{

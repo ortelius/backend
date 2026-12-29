@@ -51,10 +51,22 @@ func historyCollection(ctx context.Context, db database.DBConnection) (arangodb.
 	return db.Database.CreateCollectionV2(ctx, HistoryCollection, nil)
 }
 
-// MayEnd reports whether every record of a deployment was added by hand by the
-// user or their organization. Records from cluster syncs have no author, so
-// nobody can end those here.
-func MayEnd(syncs []map[string]interface{}, by Author) bool {
+// OwnerQuery reads the organization an endpoint belongs to. It is set on the
+// endpoint document by an administrator; syncs cannot set it.
+const ownerQuery = `
+FOR e IN endpoint
+	FILTER e.name == @endpoint AND e.owner_org != null
+	LIMIT 1
+	RETURN { owner_org: e.owner_org }
+`
+
+// MayEnd reports whether the user may end a deployment: their organization owns
+// the endpoint, or they or their organization added every record of it by hand.
+// ownerOrg is empty for an endpoint nobody owns.
+func MayEnd(syncs []map[string]interface{}, ownerOrg string, by Author) bool {
+	if ownerOrg != "" && slices.Contains(by.Orgs, ownerOrg) {
+		return len(syncs) > 0
+	}
 	for _, s := range syncs {
 		if user, _ := s["added_by"].(string); user != "" && user == by.User {
 			continue
@@ -95,8 +107,16 @@ func EndDeployment(ctx context.Context, db database.DBConnection, endpointName, 
 	if err != nil {
 		return err
 	}
-	if !MayEnd(syncs, by) {
-		return fmt.Errorf("only deployments added by you or your organization can be removed")
+	owners, err := documents(ctx, db, ownerQuery, map[string]interface{}{"endpoint": endpointName})
+	if err != nil {
+		return err
+	}
+	ownerOrg := ""
+	if len(owners) > 0 {
+		ownerOrg, _ = owners[0]["owner_org"].(string)
+	}
+	if !MayEnd(syncs, ownerOrg, by) {
+		return fmt.Errorf("only your organization's endpoints, or deployments you added, can be removed")
 	}
 	lifecycle, err := documents(ctx, db, pairLifecycleQuery, vars)
 	if err != nil {

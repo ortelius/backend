@@ -17,8 +17,12 @@ func TestMayEnd(t *testing.T) {
 		"another org":         {[]map[string]interface{}{stranger}, false},
 		"also cluster synced": {[]map[string]interface{}{mine, cluster}, false},
 	} {
-		if got := MayEnd(c.syncs, by); got != c.want {
+		if got := MayEnd(c.syncs, "", by); got != c.want {
 			t.Errorf("%s: got %v", name, got)
 		}
+	}
+	synced := []map[string]interface{}{cluster}
+	if !MayEnd(synced, "acme", by) || MayEnd(synced, "other", by) {
+		t.Error("cluster records are removable by the owning organization only")
 	}
 }

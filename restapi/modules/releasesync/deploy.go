@@ -73,5 +73,5 @@ func RecordDeployment(ctx context.Context, db database.DBConnection, endpointNam
 	if err != nil {
 		return err
 	}
-	return ProcessSync(ctx, db, endpointName, releaseName, version, cves, syncedAt)
+	return lifecycle.CreateOrUpdateLifecycleRecords(ctx, db, endpointName, releaseName, version, cves, syncedAt)
 }

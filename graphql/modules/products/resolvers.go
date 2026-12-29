@@ -145,6 +145,7 @@ const releaseSummary = `
 				low: LENGTH(severities[* FILTER CURRENT == "LOW"]),
 				dependency_count: dependency_count,
 				synced_endpoint_count: LENGTH(deployed),
+				endpoint_names: SORTED(deployed[*].endpoint),
 				since_publish: build_ts == null ? null : {
 					new_total: LENGTH(since),
 					new_critical: LENGTH(since[* FILTER CURRENT.sev == "CRITICAL"]),

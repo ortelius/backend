@@ -15,6 +15,7 @@ import (
 const (
 	maxEndpointMappings = 100
 	maxEndpointName     = 100
+	maxEndpointsEach    = 10
 	// defaultNamespace completes a bare endpoint name, as repository mapping does.
 	defaultNamespace = "default"
 )
@@ -48,7 +49,8 @@ type deployable struct {
 
 type endpointMapping struct{ name, endpoint string }
 
-// parseMappings validates the mutation argument.
+// parseMappings validates the mutation argument. An endpoint entry may list
+// several names separated by commas, which gives one mapping for each.
 func parseMappings(raw []interface{}) ([]endpointMapping, error) {
 	if len(raw) == 0 || len(raw) > maxEndpointMappings {
 		return nil, fmt.Errorf("select between 1 and %d components", maxEndpointMappings)
@@ -58,11 +60,21 @@ func parseMappings(raw []interface{}) ([]endpointMapping, error) {
 		fields, _ := item.(map[string]interface{})
 		name, _ := fields["name"].(string)
 		endpoint, _ := fields["endpoint"].(string)
-		endpoint = strings.TrimSpace(endpoint)
-		if len(endpoint) > maxEndpointName || !endpointNameRe.MatchString(endpoint) {
-			return nil, fmt.Errorf("%q is not an endpoint name; use <name> or <name>/<namespace>", endpoint)
+		count := 0
+		for _, part := range strings.Split(endpoint, ",") {
+			part = strings.TrimSpace(part)
+			if part == "" {
+				continue // a trailing or doubled comma
+			}
+			if len(part) > maxEndpointName || !endpointNameRe.MatchString(part) {
+				return nil, fmt.Errorf("%q is not an endpoint name; use <name> or <name>/<namespace>", part)
+			}
+			out = append(out, endpointMapping{name, part})
+			count++
 		}
-		out = append(out, endpointMapping{name, endpoint})
+		if count == 0 || count > maxEndpointsEach {
+			return nil, fmt.Errorf("enter between 1 and %d endpoints for %s", maxEndpointsEach, name)
+		}
 	}
 	return out, nil
 }
@@ -85,7 +97,7 @@ const currentDeploymentsQuery = `
 FOR s IN sync
 	FILTER s.release_name IN @names
 	SORT DATE_TIMESTAMP(s.synced_at)
-	COLLECT name = s.release_name, endpoint = s.endpoint_name INTO rows = s
+	COLLECT name = s.release_name, target = s.endpoint_name INTO rows = s
 	LET latest = LAST(rows)
 	FILTER LENGTH(
 		FOR r IN release
@@ -94,7 +106,8 @@ FOR s IN sync
 			LIMIT 1
 			RETURN 1
 	) > 0
-	RETURN { name, endpoint, version: latest.release_version, since: FIRST(rows).synced_at, syncs: rows }
+	LET owner = FIRST(FOR e IN endpoint FILTER e.name == target AND e.owner_org != null RETURN e.owner_org)
+	RETURN { name, endpoint: target, version: latest.release_version, since: FIRST(rows).synced_at, syncs: rows, owner_org: owner }
 `
 
 // What the user or their organization ended.
@@ -118,6 +131,7 @@ type deploymentRow struct {
 	EndedAt  string                   `json:"ended_at"`
 	EndedBy  string                   `json:"ended_by"`
 	Syncs    []map[string]interface{} `json:"syncs,omitempty"`
+	OwnerOrg string                   `json:"owner_org,omitempty"`
 }
 
 func productComponentNames(ctx context.Context, db database.DBConnection, key string, user *model.User) ([]string, error) {
@@ -162,10 +176,23 @@ func productDeployments(ctx context.Context, db database.DBConnection, key strin
 		out = append(out, map[string]interface{}{
 			"name": row.Name, "endpoint": row.Endpoint, "version": row.Version, "since": row.Since,
 			"ended_at": endedAt, "ended_by": row.EndedBy,
-			"removable": row.EndedAt == "" && releasesync.MayEnd(row.Syncs, author(user)),
+			"removable": row.EndedAt == "" && releasesync.MayEnd(row.Syncs, row.OwnerOrg, author(user)),
 		})
 	}
 	return out, nil
+}
+
+// replaced picks the current deployments that replacing ends: those of the
+// listed components that were not just given and that the user may remove.
+func replaced(current []deploymentRow, kept map[string][]string, by releasesync.Author) []deploymentRow {
+	out := []deploymentRow{}
+	for _, row := range current {
+		endpoints, listed := kept[row.Name]
+		if listed && !slices.Contains(endpoints, row.Endpoint) && releasesync.MayEnd(row.Syncs, row.OwnerOrg, by) {
+			out = append(out, row)
+		}
+	}
+	return out
 }
 
 // removeEndpoint ends one component's deployment on an endpoint.
@@ -188,8 +215,9 @@ func removeEndpoint(ctx context.Context, db database.DBConnection, key, name, en
 }
 
 // addEndpoints records the version each listed component resolves to as
-// deployed on the given endpoint.
-func addEndpoints(ctx context.Context, db database.DBConnection, key string, raw []interface{}) (interface{}, error) {
+// deployed on the given endpoint. With replace, each listed component is then
+// removed from its other endpoints, as far as the user may remove them.
+func addEndpoints(ctx context.Context, db database.DBConnection, key string, raw []interface{}, replace bool) (interface{}, error) {
 	user, err := currentUser(ctx, db)
 	if err != nil {
 		return nil, err
@@ -218,6 +246,7 @@ func addEndpoints(ctx context.Context, db database.DBConnection, key string, raw
 		}
 	}
 
+	kept := map[string][]string{} // endpoints each component was just given
 	for _, m := range mappings {
 		endpoint, err := resolveEndpoint(ctx, db, m.endpoint)
 		if err != nil {
@@ -225,6 +254,21 @@ func addEndpoints(ctx context.Context, db database.DBConnection, key string, raw
 		}
 		if err := releasesync.RecordDeployment(ctx, db, endpoint, m.name, versions[m.name], author(user)); err != nil {
 			return nil, fmt.Errorf("%s: %w", m.name, err)
+		}
+		kept[m.name] = append(kept[m.name], endpoint)
+	}
+
+	// Everything is added before anything is removed, so a failure part way
+	// leaves no component without its new endpoints.
+	if replace {
+		current, err := query[deploymentRow](ctx, db, currentDeploymentsQuery, map[string]interface{}{"names": names, "userOrgs": user.Orgs})
+		if err != nil {
+			return nil, err
+		}
+		for _, row := range replaced(current, kept, author(user)) {
+			if err := releasesync.EndDeployment(ctx, db, row.Endpoint, row.Name, author(user)); err != nil {
+				return nil, fmt.Errorf("%s: %w", row.Name, err)
+			}
 		}
 	}
 	return productDetail(ctx, db, user, key)
