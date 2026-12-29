@@ -114,6 +114,24 @@ func GetQueryFields(db database.DBConnection) graphql.Fields {
 				return productSuggestions(p.Context, db, arg(p, "key"))
 			},
 		},
+		"productDeployments": &graphql.Field{
+			Type: graphql.NewList(graphql.NewObject(graphql.ObjectConfig{
+				Name: "ComponentDeployment",
+				Fields: graphql.Fields{
+					"name":      &graphql.Field{Type: graphql.String},
+					"endpoint":  &graphql.Field{Type: graphql.String},
+					"version":   &graphql.Field{Type: graphql.String},
+					"since":     &graphql.Field{Type: graphql.String},
+					"ended_at":  &graphql.Field{Type: graphql.String},
+					"ended_by":  &graphql.Field{Type: graphql.String},
+					"removable": &graphql.Field{Type: graphql.Boolean},
+				},
+			})),
+			Args: graphql.FieldConfigArgument{"key": required()},
+			Resolve: func(p graphql.ResolveParams) (interface{}, error) {
+				return productDeployments(p.Context, db, arg(p, "key"))
+			},
+		},
 		"orgComponents": &graphql.Field{
 			Type: graphql.NewList(releaseType),
 			Args: graphql.FieldConfigArgument{"org": required()},
@@ -143,7 +161,33 @@ func GetMutationFields(db database.DBConnection) graphql.Fields {
 		}
 	}
 
+	mapping := graphql.NewInputObject(graphql.InputObjectConfig{
+		Name: "ComponentEndpoint",
+		Fields: graphql.InputObjectConfigFieldMap{
+			"name":     &graphql.InputObjectFieldConfig{Type: graphql.NewNonNull(graphql.String)},
+			"endpoint": &graphql.InputObjectFieldConfig{Type: graphql.NewNonNull(graphql.String)},
+		},
+	})
+
 	return graphql.Fields{
+		"removeProductEndpoint": &graphql.Field{
+			Type: productType,
+			Args: graphql.FieldConfigArgument{"key": required(), "name": required(), "endpoint": required()},
+			Resolve: func(p graphql.ResolveParams) (interface{}, error) {
+				return removeEndpoint(p.Context, db, arg(p, "key"), arg(p, "name"), arg(p, "endpoint"))
+			},
+		},
+		"addProductEndpoints": &graphql.Field{
+			Type: productType,
+			Args: graphql.FieldConfigArgument{
+				"key":       required(),
+				"endpoints": &graphql.ArgumentConfig{Type: graphql.NewNonNull(graphql.NewList(graphql.NewNonNull(mapping)))},
+			},
+			Resolve: func(p graphql.ResolveParams) (interface{}, error) {
+				raw, _ := p.Args["endpoints"].([]interface{})
+				return addEndpoints(p.Context, db, arg(p, "key"), raw)
+			},
+		},
 		"createProduct": &graphql.Field{
 			Type: productType,
 			Args: graphql.FieldConfigArgument{

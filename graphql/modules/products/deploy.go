@@ -1,0 +1,258 @@
+package products
+
+import (
+	"context"
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/ortelius/ortelius/v12/database"
+	"github.com/ortelius/ortelius/v12/model"
+	"github.com/ortelius/ortelius/v12/restapi/modules/releasesync"
+)
+
+const (
+	maxEndpointMappings = 100
+	maxEndpointName     = 100
+	// defaultNamespace completes a bare endpoint name, as repository mapping does.
+	defaultNamespace = "default"
+)
+
+var endpointNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 ._-]*(/[A-Za-z0-9][A-Za-z0-9 ._-]*)?$`)
+
+// The release version each named component of the user's product resolves to.
+const deployableQuery = `
+FOR p IN product
+	FILTER p._key == @key AND p.userid == @userid
+	FOR item IN (p.releases || [])
+		FILTER item.name IN @names
+		LET r = FIRST(
+			FOR rel IN release
+				FILTER rel.name == item.name
+				FILTER item.version == @latest OR rel.version == item.version
+				FILTER rel.is_public == true OR rel.org IN @userOrgs
+				SORT rel.is_latest == true DESC, rel.version_major DESC, rel.version_minor DESC,
+					rel.version_patch DESC, rel.builddate DESC, rel.version DESC
+				LIMIT 1
+				RETURN rel
+		)
+		FILTER r != null
+		RETURN { name: item.name, version: r.version }
+`
+
+type deployable struct {
+	Name    string `json:"name"`
+	Version string `json:"version"`
+}
+
+type endpointMapping struct{ name, endpoint string }
+
+// parseMappings validates the mutation argument.
+func parseMappings(raw []interface{}) ([]endpointMapping, error) {
+	if len(raw) == 0 || len(raw) > maxEndpointMappings {
+		return nil, fmt.Errorf("select between 1 and %d components", maxEndpointMappings)
+	}
+	out := make([]endpointMapping, 0, len(raw))
+	for _, item := range raw {
+		fields, _ := item.(map[string]interface{})
+		name, _ := fields["name"].(string)
+		endpoint, _ := fields["endpoint"].(string)
+		endpoint = strings.TrimSpace(endpoint)
+		if len(endpoint) > maxEndpointName || !endpointNameRe.MatchString(endpoint) {
+			return nil, fmt.Errorf("%q is not an endpoint name; use <name> or <name>/<namespace>", endpoint)
+		}
+		out = append(out, endpointMapping{name, endpoint})
+	}
+	return out, nil
+}
+
+func author(user *model.User) releasesync.Author {
+	return releasesync.Author{User: user.Username, Orgs: user.Orgs}
+}
+
+// The names of the components in the user's product.
+const componentNamesQuery = `
+FOR p IN product
+	FILTER p._key == @key AND p.userid == @userid
+	FOR item IN (p.releases || [])
+		RETURN item.name
+`
+
+// What is running now, one row per component and endpoint. Versions the user
+// may not see are left out.
+const currentDeploymentsQuery = `
+FOR s IN sync
+	FILTER s.release_name IN @names
+	SORT DATE_TIMESTAMP(s.synced_at)
+	COLLECT name = s.release_name, endpoint = s.endpoint_name INTO rows = s
+	LET latest = LAST(rows)
+	FILTER LENGTH(
+		FOR r IN release
+			FILTER r.name == name AND r.version == latest.release_version
+			FILTER r.is_public == true OR r.org IN @userOrgs
+			LIMIT 1
+			RETURN 1
+	) > 0
+	RETURN { name, endpoint, version: latest.release_version, since: FIRST(rows).synced_at, syncs: rows }
+`
+
+// What the user or their organization ended.
+const endedDeploymentsQuery = `
+FOR h IN deployment_history
+	FILTER h.release_name IN @names
+	FILTER h.ended_by == @user OR LENGTH(INTERSECTION(h.ended_by_orgs || [], @userOrgs)) > 0
+	SORT h.ended_at DESC
+	LIMIT 200
+	RETURN {
+		name: h.release_name, endpoint: h.endpoint_name, version: h.release_version,
+		since: h.deployed_at, ended_at: h.ended_at, ended_by: h.ended_by
+	}
+`
+
+type deploymentRow struct {
+	Name     string                   `json:"name"`
+	Endpoint string                   `json:"endpoint"`
+	Version  string                   `json:"version"`
+	Since    string                   `json:"since"`
+	EndedAt  string                   `json:"ended_at"`
+	EndedBy  string                   `json:"ended_by"`
+	Syncs    []map[string]interface{} `json:"syncs,omitempty"`
+}
+
+func productComponentNames(ctx context.Context, db database.DBConnection, key string, user *model.User) ([]string, error) {
+	return query[string](ctx, db, componentNamesQuery, map[string]interface{}{"key": key, "userid": user.Key})
+}
+
+// productDeployments lists where the product's components run and have run.
+func productDeployments(ctx context.Context, db database.DBConnection, key string) (interface{}, error) {
+	user, err := currentUser(ctx, db)
+	if err != nil {
+		return nil, err
+	}
+	names, err := productComponentNames(ctx, db, key, user)
+	if err != nil {
+		return nil, err
+	}
+	current, err := query[deploymentRow](ctx, db, currentDeploymentsQuery, map[string]interface{}{"names": names, "userOrgs": user.Orgs})
+	if err != nil {
+		return nil, err
+	}
+	// Nothing has been ended until the history collection exists.
+	ended := []deploymentRow{}
+	exists, err := db.Database.CollectionExists(ctx, releasesync.HistoryCollection)
+	if err != nil {
+		return nil, err
+	}
+	if exists {
+		ended, err = query[deploymentRow](ctx, db, endedDeploymentsQuery, map[string]interface{}{
+			"names": names, "user": user.Username, "userOrgs": user.Orgs,
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	out := []map[string]interface{}{}
+	for _, row := range append(current, ended...) {
+		var endedAt interface{}
+		if row.EndedAt != "" {
+			endedAt = row.EndedAt
+		}
+		out = append(out, map[string]interface{}{
+			"name": row.Name, "endpoint": row.Endpoint, "version": row.Version, "since": row.Since,
+			"ended_at": endedAt, "ended_by": row.EndedBy,
+			"removable": row.EndedAt == "" && releasesync.MayEnd(row.Syncs, author(user)),
+		})
+	}
+	return out, nil
+}
+
+// removeEndpoint ends one component's deployment on an endpoint.
+func removeEndpoint(ctx context.Context, db database.DBConnection, key, name, endpoint string) (interface{}, error) {
+	user, err := currentUser(ctx, db)
+	if err != nil {
+		return nil, err
+	}
+	names, err := productComponentNames(ctx, db, key, user)
+	if err != nil {
+		return nil, err
+	}
+	if !slices.Contains(names, name) {
+		return nil, fmt.Errorf("%s is not in this product", name)
+	}
+	if err := releasesync.EndDeployment(ctx, db, endpoint, name, author(user)); err != nil {
+		return nil, err
+	}
+	return productDetail(ctx, db, user, key)
+}
+
+// addEndpoints records the version each listed component resolves to as
+// deployed on the given endpoint.
+func addEndpoints(ctx context.Context, db database.DBConnection, key string, raw []interface{}) (interface{}, error) {
+	user, err := currentUser(ctx, db)
+	if err != nil {
+		return nil, err
+	}
+	mappings, err := parseMappings(raw)
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, len(mappings))
+	for i, m := range mappings {
+		names[i] = m.name
+	}
+	found, err := query[deployable](ctx, db, deployableQuery, map[string]interface{}{
+		"key": key, "userid": user.Key, "userOrgs": user.Orgs, "names": names, "latest": model.LatestVersion,
+	})
+	if err != nil {
+		return nil, err
+	}
+	versions := map[string]string{}
+	for _, d := range found {
+		versions[d.Name] = d.Version
+	}
+	for _, m := range mappings {
+		if versions[m.name] == "" {
+			return nil, fmt.Errorf("%s has no release in this product to deploy", m.name)
+		}
+	}
+
+	for _, m := range mappings {
+		endpoint, err := resolveEndpoint(ctx, db, m.endpoint)
+		if err != nil {
+			return nil, err
+		}
+		if err := releasesync.RecordDeployment(ctx, db, endpoint, m.name, versions[m.name], author(user)); err != nil {
+			return nil, fmt.Errorf("%s: %w", m.name, err)
+		}
+	}
+	return productDetail(ctx, db, user, key)
+}
+
+// An existing endpoint with the typed name, with or without the default
+// namespace, ignoring case. An exact name wins.
+const endpointQuery = `
+FOR e IN endpoint
+	FILTER LOWER(e.name) IN [LOWER(@name), LOWER(@namespaced)]
+	SORT LOWER(e.name) == LOWER(@name) DESC, e.name IN [@name, @namespaced] DESC
+	LIMIT 1
+	RETURN e.name
+`
+
+// resolveEndpoint reuses an existing endpoint, so a difference in case does not
+// create a second one. A new bare name gets the default namespace.
+func resolveEndpoint(ctx context.Context, db database.DBConnection, name string) (string, error) {
+	namespaced := name
+	if !strings.Contains(name, "/") {
+		namespaced = name + "/" + defaultNamespace
+	}
+	found, err := query[string](ctx, db, endpointQuery, map[string]interface{}{"name": name, "namespaced": namespaced})
+	if err != nil {
+		return "", err
+	}
+	if len(found) > 0 {
+		return found[0], nil
+	}
+	return namespaced, nil
+}
