@@ -136,19 +136,24 @@ func ResolveAffectedEndpoints(db database.DBConnection, name, version string) ([
 	ctx := context.Background()
 
 	query := `
-		FOR sync IN sync
-			FILTER sync.release_name == @name AND sync.release_version == @version
-			FOR endpoint IN endpoint
-				FILTER endpoint.name == sync.endpoint_name
-				LIMIT 1
-				RETURN {
-					endpoint_name: endpoint.name,
-					endpoint_url: endpoint.name,
-					endpoint_type: endpoint.endpoint_type,
-					environment: endpoint.environment,
-					last_sync: sync.synced_at,
-					status: "active"
-				}
+		FOR s IN sync
+			FILTER s.release_name == @name
+			SORT DATE_TIMESTAMP(s.synced_at)
+			COLLECT endpointName = s.endpoint_name INTO rows = s
+			// Only endpoints whose latest sync of the release is this version.
+			LET latest = LAST(rows)
+			FILTER latest.release_version == @version
+			LET target = FIRST(FOR e IN endpoint FILTER e.name == endpointName LIMIT 1 RETURN e)
+			FILTER target != null
+			SORT endpointName
+			RETURN {
+				endpoint_name: target.name,
+				endpoint_url: target.name,
+				endpoint_type: target.endpoint_type,
+				environment: target.environment,
+				last_sync: latest.synced_at,
+				status: "active"
+			}
 	`
 
 	cursor, err := db.Database.Query(ctx, query, &arangodb.QueryOptions{
