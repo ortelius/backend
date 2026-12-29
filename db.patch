@@ -1,0 +1,22 @@
+diff --git a/util/database.go b/util/database.go
+index 9452b97..d8860b6 100644
+--- a/util/database.go
++++ b/util/database.go
+@@ -74,7 +74,7 @@ func SanitizeKey(key string) string {
+ // EcosystemMetadata stores the high-water mark for imports
+ type EcosystemMetadata struct {
+ 	Key          string `json:"_key"`          // e.g., "npm", "maven"
+-	LastModified string `json:"last_modified"` // RFC3339 Timestamp
++	LastModified string `json:"last_modified"` // RFC3339Nano Timestamp
+ 	Type         string `json:"type"`          // "ecosystem_metadata"
+ }
+ 
+@@ -122,7 +122,7 @@ func SaveLastRun(db database.DBConnection, ecosystem string, lastModified time.T
+ 
+ 	bindVars := map[string]interface{}{
+ 		"key":  key,
+-		"time": lastModified.Format(time.RFC3339),
++		"time": lastModified.Format(time.RFC3339Nano),
+ 	}
+ 
+ 	_, err := db.Database.Query(ctx, query, &arangodb.QueryOptions{BindVars: bindVars})
