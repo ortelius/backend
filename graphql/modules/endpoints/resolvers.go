@@ -11,6 +11,7 @@ import (
 	"github.com/arangodb/go-driver/v2/arangodb"
 	"github.com/google/osv-scanner/pkg/models"
 	"github.com/ortelius/ortelius/v12/database"
+	"github.com/ortelius/ortelius/v12/graphql/modules/exposure"
 	"github.com/ortelius/ortelius/v12/util"
 )
 
@@ -49,6 +50,30 @@ func deriveSeverityRating(v map[string]interface{}) string {
 
 // countSeverities tallies vulnerability counts by severity from a vuln list.
 // Uses deriveSeverityRating for consistent severity resolution.
+// vulnID names a vulnerability the same way for every advisory describing it,
+// so that each can be counted once. Alpine ids carry the CVE id in their name.
+func vulnID(id string, aliases []string) string {
+	return exposure.CanonicalID(strings.TrimPrefix(id, "ALPINE-"), aliases)
+}
+
+// uniqueVulns merges the findings of several releases, keeping one for each
+// CVE and package.
+func uniqueVulns(lists ...[]map[string]interface{}) []map[string]interface{} {
+	out := []map[string]interface{}{}
+	seen := map[string]bool{}
+	for _, list := range lists {
+		for _, v := range list {
+			cve, _ := v["cve_id"].(string)
+			pkg, _ := v["package"].(string)
+			if key := cve + "|" + pkg; !seen[key] {
+				seen[key] = true
+				out = append(out, v)
+			}
+		}
+	}
+	return out
+}
+
 func countSeverities(vulns []map[string]interface{}) map[string]int {
 	counts := map[string]int{"critical": 0, "high": 0, "medium": 0, "low": 0}
 	for _, v := range vulns {
@@ -114,6 +139,7 @@ func fetchReleaseVulnerabilities(db database.DBConnection, releasesToFetch []Rel
 				FOR cve, edge IN 1..1 OUTBOUND releaseDoc release2cve
 					RETURN {
 						cve_id: cve.id,
+						aliases: cve.aliases,
 						summary: cve.summary,
 						severity_score: cve.database_specific.cvss_base_score,
 						severity_rating: cve.database_specific.severity_rating,
@@ -148,6 +174,7 @@ func fetchReleaseVulnerabilities(db database.DBConnection, releasesToFetch []Rel
 
 	type VulnRaw struct {
 		CveID           string                   `json:"cve_id"`
+		Aliases         []string                 `json:"aliases"`
 		Summary         string                   `json:"summary"`
 		SeverityScore   float64                  `json:"severity_score"`
 		SeverityRating  string                   `json:"severity_rating"`
@@ -184,6 +211,7 @@ func fetchReleaseVulnerabilities(db database.DBConnection, releasesToFetch []Rel
 
 			validVulns = append(validVulns, map[string]interface{}{
 				"cve_id":           v.CveID,
+				"vuln_id":          vulnID(v.CveID, v.Aliases),
 				"summary":          v.Summary,
 				"severity_score":   v.SeverityScore,
 				"severity_rating":  v.SeverityRating,
@@ -617,16 +645,11 @@ func ResolveSyncedEndpoints(db database.DBConnection, limit int, org string, nam
 
 		currCounts := map[string]int{"critical": 0, "high": 0, "medium": 0, "low": 0}
 		prevCounts := map[string]int{"critical": 0, "high": 0, "medium": 0, "low": 0}
+		current := [][]map[string]interface{}{}
 
 		for _, svc := range ep.Services {
 			// 1. Current Vulnerabilities
-			currKey := svc.Name + ":" + svc.Current.Version
-			currVulns := releaseVulnMap[currKey]
-			svcCurrCounts := countSeverities(currVulns)
-
-			for k, v := range svcCurrCounts {
-				currCounts[k] += v
-			}
+			current = append(current, releaseVulnMap[svc.Name+":"+svc.Current.Version])
 
 			// 2. Previous Vulnerabilities (if exists)
 			if svc.Previous != nil {
@@ -643,6 +666,11 @@ func ResolveSyncedEndpoints(db database.DBConnection, limit int, org string, nam
 				"release_name":    svc.Name,
 				"release_version": svc.Current.Version,
 			})
+		}
+
+		// Counted once per endpoint, however many of its releases share one.
+		for k, v := range countSeverities(uniqueVulns(current...)) {
+			currCounts[k] = v
 		}
 
 		totalVulnerabilities := map[string]interface{}{
@@ -753,6 +781,7 @@ func ResolveCriticalHighByEndpoint(db database.DBConnection, org string, names [
 				findings = append(findings, map[string]interface{}{
 					"endpoint_name":   endpointName,
 					"cve_id":          cveID,
+					"vuln_id":         v["vuln_id"],
 					"package":         pkg,
 					"severity_rating": rating,
 					"severity_score":  score,

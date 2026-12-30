@@ -48,6 +48,8 @@ var CriticalHighFindingType = graphql.NewObject(graphql.ObjectConfig{
 	Fields: graphql.Fields{
 		"endpoint_name":   &graphql.Field{Type: graphql.String},
 		"cve_id":          &graphql.Field{Type: graphql.String},
+		// Shared by the advisories that describe one vulnerability.
+		"vuln_id":         &graphql.Field{Type: graphql.String},
 		"package":         &graphql.Field{Type: graphql.String},
 		"severity_rating": &graphql.Field{Type: graphql.String},
 		"severity_score":  &graphql.Field{Type: graphql.Float},
