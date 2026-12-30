@@ -73,6 +73,12 @@ func ResolveToggleFavoriteOrg(db database.DBConnection, ctx context.Context, org
 // GetQueryFields returns the user queries to be mounted in the root schema.
 func GetQueryFields(db database.DBConnection) graphql.Fields {
 	return graphql.Fields{
+		"myOrgTags": &graphql.Field{
+			Type: graphql.NewList(orgTagsType),
+			Resolve: func(p graphql.ResolveParams) (interface{}, error) {
+				return myOrgTags(p.Context, db)
+			},
+		},
 		"myFavoriteOrgs": &graphql.Field{
 			Type: graphql.NewList(graphql.String),
 			Resolve: func(p graphql.ResolveParams) (interface{}, error) {
@@ -85,6 +91,20 @@ func GetQueryFields(db database.DBConnection) graphql.Fields {
 // GetMutationFields returns the user mutations to be mounted in the root schema.
 func GetMutationFields(db database.DBConnection) graphql.Fields {
 	return graphql.Fields{
+		"setOrgTags": &graphql.Field{
+			Type: graphql.NewList(orgTagsType),
+			Args: graphql.FieldConfigArgument{
+				"orgName": &graphql.ArgumentConfig{Type: graphql.NewNonNull(graphql.String)},
+				"tags":    &graphql.ArgumentConfig{Type: graphql.NewNonNull(graphql.NewList(graphql.NewNonNull(graphql.String)))},
+			},
+			Resolve: func(p graphql.ResolveParams) (interface{}, error) {
+				tags := []string{}
+				for _, tag := range p.Args["tags"].([]interface{}) {
+					tags = append(tags, tag.(string))
+				}
+				return setOrgTags(p.Context, db, p.Args["orgName"].(string), tags)
+			},
+		},
 		"toggleFavoriteOrg": &graphql.Field{
 			Type: graphql.NewList(graphql.String),
 			Args: graphql.FieldConfigArgument{
