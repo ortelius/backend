@@ -128,10 +128,6 @@ func setProductMember(ctx context.Context, db database.DBConnection, key, userna
 		if err != nil || invited == nil || !invited.IsActive {
 			return nil, fmt.Errorf("there is no active user named %q", username)
 		}
-		// Without an organization a user only sees Discover Software.
-		if len(invited.Orgs) == 0 {
-			return nil, fmt.Errorf("%s does not belong to an organization yet; invite them to one first", username)
-		}
 		if invited.Key == a.UserID {
 			return nil, fmt.Errorf("%s created this product and is always an Administrator", username)
 		}
