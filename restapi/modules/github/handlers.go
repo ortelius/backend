@@ -74,7 +74,7 @@ func ListRepos(db database.DBConnection) fiber.Handler {
 }
 
 // OnboardRepos processes the selected repositories using the App Installation Token
-func OnboardRepos(db database.DBConnection) fiber.Handler {
+func OnboardRepos(db database.DBConnection, createUser rbac.UserCreator) fiber.Handler {
 	return func(c fiber.Ctx) error {
 		username := c.Locals("username").(string)
 		var req OnboardRequest
@@ -269,8 +269,15 @@ func OnboardRepos(db database.DBConnection) fiber.Handler {
 			errors = append(errors, fmt.Sprintf("failed to request a fresh release scan: %v", err))
 		}
 
+		// Last, so that applying the new membership is not overwritten by the
+		// user update above.
+		message := fmt.Sprintf("Processed %d items via GitHub App", processed)
+		if notes := claimOwners(ctx, db, &user, onboarded, createUser); len(notes) > 0 {
+			message += ". " + strings.Join(notes, " ")
+		}
+
 		return c.JSON(fiber.Map{
-			"message": fmt.Sprintf("Processed %d items via GitHub App", processed),
+			"message": message,
 			"errors":  errors,
 		})
 	}

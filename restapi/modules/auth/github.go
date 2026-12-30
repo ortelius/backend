@@ -209,6 +209,16 @@ func GitHubCallback(db database.DBConnection) fiber.Handler {
 		user.GitHubToken = encryptedToken
 
 		if installationID != "" {
+			ok, err := userHasInstallation(ctx, "https://api.github.com", accessToken, installationID)
+			if !ok {
+				// Nothing is saved, so an earlier connection stays as it was.
+				fmt.Printf("GitHub installation %s rejected for %s: %v\n", installationID, username, err)
+				sep := "?"
+				if strings.Contains(returnTo, "?") {
+					sep = "&"
+				}
+				return c.Redirect().To(fmt.Sprintf("%s%s%sgithub_error=installation", githubFrontendURL(), returnTo, sep))
+			}
 			user.GitHubInstallationID = installationID
 		}
 
@@ -219,14 +229,19 @@ func GitHubCallback(db database.DBConnection) fiber.Handler {
 		}
 
 		// Redirect to Frontend, honoring the return_to carried through `state`
-		frontendURL := os.Getenv("BASE_URL")
-		if frontendURL == "" {
-			frontendURL = "http://localhost:4000"
-		}
+		frontendURL := githubFrontendURL()
 		sep := "?"
 		if strings.Contains(returnTo, "?") {
 			sep = "&"
 		}
 		return c.Redirect().To(fmt.Sprintf("%s%s%sgithub_connected=true", frontendURL, returnTo, sep))
 	}
+}
+
+// githubFrontendURL is where the GitHub connection returns to
+func githubFrontendURL() string {
+	if url := os.Getenv("BASE_URL"); url != "" {
+		return url
+	}
+	return "http://localhost:4000"
 }

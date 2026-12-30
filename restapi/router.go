@@ -108,7 +108,7 @@ func SetupRoutes(app *fiber.App, db database.DBConnection, schema graphql.Schema
 	// GitHub Integration Routes
 	githubGroup := api.Group("/github", auth.RequireAuth(db))
 	githubGroup.Get("/repos", github.ListRepos(db))
-	githubGroup.Post("/onboard", github.OnboardRepos(db))
+	githubGroup.Post("/onboard", github.OnboardRepos(db, auth.MakeUserCreator(db, emailConfig)))
 	// Stop scanning an onboarded repo (removes it from users.github_scanned_repos)
 	// POST /api/v1/github/remove  body: {"repos": ["owner/repo"]}
 	githubGroup.Post("/remove", github.RemoveRepos(db))
