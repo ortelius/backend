@@ -227,7 +227,7 @@ func InviteOrgMember(db database.DBConnection, emailConfig *auth.EmailConfig) fi
 
 		// 3. New user: set the email directly on the DB record (never via the
 		//    YAML) and send the real invitation — same as the Signup handler.
-		newUser, err := auth.LoadUserByUsername(ctx, db, req.Username)
+		_, err = auth.LoadUserByUsername(ctx, db, req.Username)
 		if err != nil {
 			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "user was created but could not be loaded"})
 		}
@@ -235,7 +235,7 @@ func InviteOrgMember(db database.DBConnection, emailConfig *auth.EmailConfig) fi
 			fmt.Printf("WARNING: failed to set email for invited user %s: %v\n", req.Username, err)
 		}
 
-		invitation, err := auth.CreateInvitation(ctx, db, emailConfig, req.Username, req.Email, newUser.Role)
+		invitation, err := auth.CreateInvitation(ctx, db, emailConfig, req.Username, req.Email, req.Role, requester, orgName)
 		if err != nil {
 			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 				"error": "user was created but the invitation could not be sent — use resend from the members list",

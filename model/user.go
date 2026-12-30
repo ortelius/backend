@@ -161,6 +161,8 @@ type Invitation struct {
 	AcceptedAt  *time.Time `json:"accepted_at,omitempty"`
 	CreatedAt   time.Time  `json:"created_at"`
 	ResendCount int        `json:"resend_count"`
+	InvitedBy   string     `json:"invited_by,omitempty"`
+	Org         string     `json:"org,omitempty"`
 }
 
 // NewInvitation creates a new invitation

@@ -47,7 +47,7 @@ func MakeUserCreator(db database.DBConnection, emailConfig *EmailConfig) rbac.Us
 			return "", nil
 		}
 
-		inv, err := CreateInvitation(ctx, dbConn, emailConfig, username, email, role)
+		inv, err := CreateInvitation(ctx, dbConn, emailConfig, username, email, role, "", "")
 		if err != nil {
 			return "", nil
 		}

@@ -8,6 +8,8 @@ import (
 	"html/template"
 	"net/smtp"
 	"os"
+
+	"github.com/ortelius/ortelius/v12/model"
 )
 
 // EmailConfig holds email service configuration
@@ -46,16 +48,38 @@ type InvitationEmailData struct {
 	Username       string
 	Email          string
 	Role           string
+	InvitedBy      string // empty when the person signed themselves up
+	Org            string
 	InvitationLink string
 	ExpiresIn      string
-	SupportEmail   string
+}
+
+// roleTitle is the name the app shows for a stored role
+func roleTitle(role string) string {
+	switch role {
+	case "owner", "admin":
+		return "Administrator"
+	case "editor":
+		return "Contributor"
+	default:
+		return "Viewer"
+	}
 }
 
 // SendInvitationEmail sends an invitation email to a new user
-func SendInvitationEmail(config *EmailConfig, username, email, token, role string) error {
+func SendInvitationEmail(config *EmailConfig, invitation *model.Invitation) error {
+	data := InvitationEmailData{
+		Username:       invitation.Username,
+		Email:          invitation.Email,
+		Role:           roleTitle(invitation.Role),
+		InvitedBy:      invitation.InvitedBy,
+		Org:            invitation.Org,
+		InvitationLink: fmt.Sprintf("%s/invitation/%s", config.BaseURL, invitation.Token),
+		ExpiresIn:      "48 hours",
+	}
+
 	if config.SMTPUsername == "" || config.SMTPPassword == "" {
 		// Email not configured - log the invitation link instead
-		invitationLink := fmt.Sprintf("%s/invitation/%s", config.BaseURL, token)
 		fmt.Printf(`
 ════════════════════════════════════════════════════════════════
 📧 EMAIL NOT CONFIGURED - INVITATION LINK
@@ -68,29 +92,20 @@ Email:    %s
 Role:     %s
 Link:     %s
 
-Valid for: 48 hours
+Valid for: %s
 
 ════════════════════════════════════════════════════════════════
-`, username, email, role, invitationLink)
+`, data.Username, data.Email, data.Role, data.InvitationLink, data.ExpiresIn)
 		return nil
 	}
 
-	data := InvitationEmailData{
-		Username:       username,
-		Email:          email,
-		Role:           role,
-		InvitationLink: fmt.Sprintf("%s/invitation/%s", config.BaseURL, token),
-		ExpiresIn:      "48 hours",
-		SupportEmail:   config.FromEmail,
-	}
-
-	subject := "You've been invited to Ortelius"
+	subject := "You're invited to Ortelius"
 	body, err := renderInvitationEmail(data)
 	if err != nil {
 		return fmt.Errorf("failed to render email template: %w", err)
 	}
 
-	return sendEmail(config, email, subject, body)
+	return sendEmail(config, data.Email, subject, body)
 }
 
 // SendPasswordResetEmail sends a password reset email
@@ -140,65 +155,33 @@ func renderInvitationEmail(data InvitationEmailData) (string, error) {
 <html>
 <head>
 	<meta charset="UTF-8">
-	<style>
-		body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; }
-		.container { max-width: 600px; margin: 0 auto; padding: 20px; }
-		.header { background-color: #4CAF50; color: white; padding: 20px; text-align: center; }
-		.content { padding: 30px; background-color: #f9f9f9; }
-		.button { 
-			display: inline-block;
-			background-color: #4CAF50;
-			color: white;
-			padding: 12px 30px;
-			text-decoration: none;
-			border-radius: 4px;
-			margin: 20px 0;
-		}
-		.info-box { 
-			background-color: #e8f5e9;
-			border-left: 4px solid #4CAF50;
-			padding: 15px;
-			margin: 20px 0;
-		}
-		.footer { 
-			padding: 20px;
-			text-align: center;
-			color: #666;
-			font-size: 12px;
-		}
-	</style>
 </head>
-<body>
-	<div class="container">
-		<div class="header">
-			<h1>Welcome to Ortelius!</h1>
+<body style="margin: 0; font-family: Arial, sans-serif; line-height: 1.6; color: #222222;">
+	<div style="max-width: 640px; margin: 0 auto; padding: 16px;">
+		<div style="background-color: #4CAF50; color: #ffffff; padding: 20px; text-align: center; border-radius: 8px;">
+			<h1 style="margin: 0; font-size: 24px;">You're Invited to Ortelius!</h1>
 		</div>
-		
-		<div class="content">
-			<p>Hi <strong>{{.Username}}</strong>,</p>
-			
-			<p>You've been invited to join the Ortelius system with the following role:</p>
-			
-			<div class="info-box">
-				<strong>Your Role:</strong> {{.Role}}<br>
-				<strong>Email:</strong> {{.Email}}
-			</div>
-			
-			<p>To complete your account setup and set your password, please click the button below:</p>
-			
-			<center>
-				<a href="{{.InvitationLink}}" class="button">Accept Invitation & Set Password</a>
-			</center>
-			
-			<p><strong>Important:</strong> This invitation link will expire in {{.ExpiresIn}}.</p>
-			
-			<p>If you didn't expect this invitation, please ignore this email or contact your administrator.</p>
+
+		<p>Hello,</p>
+
+		<p>{{if .InvitedBy}}<strong>{{.InvitedBy}}</strong> has invited you{{else}}You have been invited{{end}} to collaborate{{if .Org}} on <strong>{{.Org}}</strong>{{end}} in Ortelius, a platform for tracking software releases, deployment information, and newly disclosed vulnerabilities.</p>
+
+		<h3>Your Access Details</h3>
+		<div style="background-color: #f2f2f2; padding: 8px 20px; border-radius: 8px;">
+			{{if .InvitedBy}}<p><strong>Invited by:</strong> {{.InvitedBy}}</p>{{end}}
+			{{if .Org}}<p><strong>Organization:</strong> {{.Org}}</p>{{end}}
+			<p><strong>Access Role:</strong> {{.Role}}</p>
+			<p><strong>Username:</strong> {{.Username}}</p>
+			<p><strong>Email:</strong> {{.Email}}</p>
 		</div>
-		
-		<div class="footer">
-			<p>Ortelius System<br>
-			Questions? Contact <a href="mailto:{{.SupportEmail}}">{{.SupportEmail}}</a></p>
-		</div>
+
+		<h3>Activate Your Account</h3>
+		<p>Your account has been created for you. To get started, accept your invitation and create your password. You will then be able to sign in using the username provided above and your new password.</p>
+
+		<a href="{{.InvitationLink}}" style="display: block; background-color: #4CAF50; color: #ffffff; padding: 18px; text-align: center; text-decoration: none; font-weight: bold; border-radius: 8px;">Accept Invitation &amp; Create Password</a>
+
+		<p>This invitation expires in {{.ExpiresIn}}.</p>
+		<p>If you were not expecting this invitation, you can safely ignore this email.</p>
 	</div>
 </body>
 </html>

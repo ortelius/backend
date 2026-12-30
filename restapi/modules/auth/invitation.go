@@ -12,7 +12,7 @@ import (
 )
 
 // CreateInvitation creates a new user invitation and sends email
-func CreateInvitation(ctx context.Context, db database.DBConnection, emailConfig *EmailConfig, username, email, role string) (*model.Invitation, error) {
+func CreateInvitation(ctx context.Context, db database.DBConnection, emailConfig *EmailConfig, username, email, role, invitedBy, org string) (*model.Invitation, error) {
 	// Generate secure token
 	token, err := GenerateRandomString(32)
 	if err != nil {
@@ -21,6 +21,7 @@ func CreateInvitation(ctx context.Context, db database.DBConnection, emailConfig
 
 	// Create invitation
 	invitation := model.NewInvitation(username, email, token, role)
+	invitation.InvitedBy, invitation.Org = invitedBy, org
 
 	// Save to database
 	_, err = db.Collections["invitations"].CreateDocument(ctx, invitation)
@@ -29,7 +30,7 @@ func CreateInvitation(ctx context.Context, db database.DBConnection, emailConfig
 	}
 
 	// Send invitation email
-	if err := SendInvitationEmail(emailConfig, username, email, token, role); err != nil {
+	if err := SendInvitationEmail(emailConfig, invitation); err != nil {
 		// Log error but don't fail - invitation still created
 		fmt.Printf("⚠️  Failed to send invitation email to %s: %v\n", email, err)
 		fmt.Printf("   Invitation link: %s/invitation/%s\n", emailConfig.BaseURL, token)
@@ -186,7 +187,7 @@ func ResendInvitation(ctx context.Context, db database.DBConnection, emailConfig
 	}
 
 	// Resend email
-	if err := SendInvitationEmail(emailConfig, invitation.Username, invitation.Email, token, invitation.Role); err != nil {
+	if err := SendInvitationEmail(emailConfig, invitation); err != nil {
 		return fmt.Errorf("failed to resend invitation email: %w", err)
 	}
 

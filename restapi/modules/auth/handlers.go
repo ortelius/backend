@@ -131,7 +131,7 @@ func Signup(db database.DBConnection, emailConfig *EmailConfig) fiber.Handler {
 			if err := updateUser(ctx, db, newUser); err != nil {
 				fmt.Printf("WARNING: failed to set email for new user %s: %v\n", req.Username, err)
 			}
-			if _, err := CreateInvitation(ctx, db, emailConfig, req.Username, req.Email, newUser.Role); err != nil {
+			if _, err := CreateInvitation(ctx, db, emailConfig, req.Username, req.Email, newUser.Role, "", strings.Join(newUser.Orgs, ", ")); err != nil {
 				fmt.Printf("WARNING: failed to create/send invitation for %s: %v\n", req.Username, err)
 			}
 		} else {
