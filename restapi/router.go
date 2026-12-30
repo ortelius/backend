@@ -12,6 +12,7 @@ import (
 	"github.com/go-git/go-git/v5"
 	githttp "github.com/go-git/go-git/v5/plumbing/transport/http"
 	"github.com/gofiber/fiber/v3"
+	"github.com/gofiber/fiber/v3/middleware/limiter"
 	"github.com/graphql-go/graphql"
 	"github.com/ortelius/ortelius/v12/database"
 	"github.com/ortelius/ortelius/v12/restapi/modules/auth"
@@ -81,7 +82,10 @@ func SetupRoutes(app *fiber.App, db database.DBConnection, schema graphql.Schema
 	// can conditionally render login buttons. Must come before the
 	// /:provider catch-all routes below or it'd be swallowed by them.
 	authGroup.Get("/status", auth.AuthStatus)
-	authGroup.Post("/forgot-password", auth.ForgotPassword(db))
+	// Limited because each request can send an email.
+	resetLimit := limiter.New(limiter.Config{Max: 5, Expiration: 15 * time.Minute})
+	authGroup.Post("/forgot-password", resetLimit, auth.ForgotPassword(db, emailConfig))
+	authGroup.Post("/reset-password", auth.ResetPassword(db))
 	authGroup.Post("/change-password", auth.RequireAuth(db), auth.ChangePassword(db))
 	authGroup.Post("/onboarding-complete", auth.RequireAuth(db), auth.CompleteOnboarding(db))
 	authGroup.Post("/refresh", auth.RefreshToken(db))

@@ -404,17 +404,6 @@ func validateGitHubUserToken(token string) (bool, error) {
 	}
 }
 
-// ForgotPassword handles password reset requests
-func ForgotPassword(_ database.DBConnection) fiber.Handler {
-	return func(c fiber.Ctx) error {
-		var req ForgotPasswordRequest
-		if err := c.Bind().Body(&req); err != nil {
-			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request body"})
-		}
-		return c.JSON(fiber.Map{"message": "Password reset email sent (not implemented yet)"})
-	}
-}
-
 // ChangePassword handles password change
 func ChangePassword(db database.DBConnection) fiber.Handler {
 	return func(c fiber.Ctx) error {

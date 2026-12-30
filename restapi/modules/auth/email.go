@@ -4,6 +4,7 @@ package auth
 import (
 	"bytes"
 	"fmt"
+	"html"
 	"html/template"
 	"net/smtp"
 	"os"
@@ -93,7 +94,7 @@ Valid for: 48 hours
 }
 
 // SendPasswordResetEmail sends a password reset email
-func SendPasswordResetEmail(config *EmailConfig, email, token string) error {
+func SendPasswordResetEmail(config *EmailConfig, email, username, token string) error {
 	if config.SMTPUsername == "" || config.SMTPPassword == "" {
 		resetLink := fmt.Sprintf("%s/reset-password/%s", config.BaseURL, token)
 		fmt.Printf(`
@@ -118,7 +119,7 @@ Valid for: 1 hour
 <html>
 <body style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
 	<h2>Password Reset Request</h2>
-	<p>You requested to reset your Ortelius password.</p>
+	<p>You requested to reset your Ortelius password. Your username is <strong>%s</strong>.</p>
 	<p>Click the link below to reset your password:</p>
 	<p><a href="%s" style="background-color: #4CAF50; color: white; padding: 10px 20px; text-decoration: none; border-radius: 4px; display: inline-block;">Reset Password</a></p>
 	<p>This link will expire in 1 hour.</p>
@@ -127,7 +128,7 @@ Valid for: 1 hour
 	<p style="color: #666; font-size: 12px;">Ortelius System</p>
 </body>
 </html>
-`, resetLink)
+`, html.EscapeString(username), resetLink)
 
 	return sendEmail(config, email, subject, body)
 }
