@@ -156,11 +156,11 @@ func SetupRoutes(app *fiber.App, db database.DBConnection, schema graphql.Schema
 
 	// POST /api/v1/orgs/:org/credentials
 	// Store encrypted PAT for private repo access (owner only)
-	orgGroup.Post("/:org/credentials", org.RequireOrgRole(db, "owner"), org.UpdateOrgCredentials(db))
+	orgGroup.Post("/:org/credentials", org.RequireOrgRole(db, "owner", "admin"), org.UpdateOrgCredentials(db))
 
 	// DELETE /api/v1/orgs/:org/credentials/:provider
 	// Remove stored PAT for a provider (owner only)
-	orgGroup.Delete("/:org/credentials/:provider", org.RequireOrgRole(db, "owner"), org.DeleteOrgCredentials(db))
+	orgGroup.Delete("/:org/credentials/:provider", org.RequireOrgRole(db, "owner", "admin"), org.DeleteOrgCredentials(db))
 
 	// POST /api/v1/orgs/:org/tracked-repos
 	// Add a repo to tracked_repos: commits to YAML + syncs to DB + unhides (owner only)

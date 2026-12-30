@@ -16,6 +16,15 @@ func CanAdminister(role string) bool { return role == RoleOwner || role == "admi
 // CanContribute reports whether the role may maintain inventories and tech stacks.
 func CanContribute(role string) bool { return CanAdminister(role) || role == RoleEditor }
 
+// RolesByOrg is the user's role in each of their organizations.
+func (u *User) RolesByOrg() map[string]string {
+	roles := map[string]string{}
+	for _, org := range u.Orgs {
+		roles[org] = u.OrgRole(org)
+	}
+	return roles
+}
+
 // OrgRole is the user's role in one organization, or "" for a non-member.
 // Accounts not synced since per-organization roles were added have only the
 // single Role.

@@ -211,6 +211,7 @@ func Login(db database.DBConnection) fiber.Handler {
 			"email":            user.Email,
 			"role":             user.Role,
 			"orgs":             user.Orgs,
+			"org_roles":        user.RolesByOrg(),
 			"needs_onboarding": user.NeedsOnboarding,
 		})
 	}
@@ -354,6 +355,7 @@ func Me(db database.DBConnection) fiber.Handler {
 			"email":            user.Email,
 			"role":             user.Role,
 			"orgs":             user.Orgs,
+			"org_roles":        user.RolesByOrg(),
 			"github_connected": githubConnected,
 			"needs_onboarding": user.NeedsOnboarding,
 		})
