@@ -533,7 +533,7 @@ func ResolveOrgAggregatedReleases(db database.DBConnection, severity string, use
 
 		FOR r IN release
 			FILTER r.is_latest == true
-			FILTER r.is_public == true OR (LENGTH(userOrgs) == 0 OR r.org IN userOrgs)
+			FILTER r.is_public == true OR r.org IN userOrgs
 
 			LET latest = r
 
