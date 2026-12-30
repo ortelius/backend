@@ -86,7 +86,7 @@ func ListOrgMembers(db database.DBConnection) fiber.Handler {
 			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "org name is required"})
 		}
 
-		_, requesterRole, ok := requesterContext(c, orgName)
+		_, _, ok := requesterContext(c, orgName)
 		if !ok {
 			return c.Status(fiber.StatusForbidden).JSON(fiber.Map{"error": "access denied"})
 		}
@@ -106,6 +106,7 @@ func ListOrgMembers(db database.DBConnection) fiber.Handler {
 			usernames = append(usernames, m.Username)
 		}
 
+		requesterRole := orgRole(c, db, orgName)
 		invitations, err := listPendingInvitations(ctx, db, usernames, isOwnerRole(requesterRole))
 		if err != nil {
 			// Non-fatal — members list is still useful.
@@ -114,6 +115,7 @@ func ListOrgMembers(db database.DBConnection) fiber.Handler {
 
 		return c.JSON(fiber.Map{
 			"org":         orgName,
+			"your_role":   requesterRole,
 			"members":     members,
 			"invitations": invitations,
 		})
@@ -409,7 +411,7 @@ func listMembersForOrg(ctx context.Context, db database.DBConnection, orgName st
 		members = append(members, memberView{
 			Username:  u.Username,
 			Email:     u.Email,
-			Role:      u.Role,
+			Role:      u.OrgRole(orgName),
 			Status:    u.Status,
 			IsActive:  u.IsActive,
 			CreatedAt: u.CreatedAt,

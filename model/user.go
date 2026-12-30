@@ -24,12 +24,14 @@ type User struct {
 	Username     string   `json:"username"`
 	Email        string   `json:"email"`
 	PasswordHash string   `json:"password_hash,omitempty"`
-	Role         string   `json:"role"`          // admin, editor, viewer
-	Orgs         []string `json:"orgs"`          // List of orgs user can access
-	FavoriteOrgs []string `json:"favorite_orgs"` // Orgs the user has starred for quick access (independent of Orgs membership)
-	IsActive     bool     `json:"is_active"`
-	Status       string   `json:"status"`        // pending, active, inactive
-	AuthProvider string   `json:"auth_provider"` // "local" (has a password) or "sso" (provisioned by a first SSO login, no password set)
+	Role         string   `json:"role"` // admin, editor, viewer
+	Orgs         []string `json:"orgs"` // List of orgs user can access
+	// OrgRoles is the role held in each of Orgs. Role above is the highest of them.
+	OrgRoles     map[string]string `json:"org_roles,omitempty"`
+	FavoriteOrgs []string          `json:"favorite_orgs"` // Orgs the user has starred for quick access (independent of Orgs membership)
+	IsActive     bool              `json:"is_active"`
+	Status       string            `json:"status"`        // pending, active, inactive
+	AuthProvider string            `json:"auth_provider"` // "local" (has a password) or "sso" (provisioned by a first SSO login, no password set)
 	// NeedsOnboarding is true only for brand-new accounts (set in NewUser).
 	// Existing documents predate this field and unmarshal it to false (Go's
 	// zero value for bool when a JSON key is absent) - i.e. "already

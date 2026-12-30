@@ -275,8 +275,12 @@ func productSuggestions(ctx context.Context, db database.DBConnection, key strin
 	if err != nil {
 		return nil, err
 	}
+	a, err := access(ctx, db, user, key, nil)
+	if err != nil {
+		return nil, err
+	}
 	releases, err := query[productSBOM](ctx, db, productSBOMQuery, map[string]interface{}{
-		"key": key, "userid": user.Key, "userOrgs": user.Orgs, "latest": model.LatestVersion,
+		"key": key, "userid": a.UserID, "userOrgs": user.Orgs, "latest": model.LatestVersion,
 	})
 	if err != nil {
 		return nil, err

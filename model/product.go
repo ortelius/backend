@@ -20,4 +20,12 @@ type Product struct {
 	Releases    []ProductRelease `json:"releases"`
 	CreatedAt   string           `json:"created_at"`
 	UpdatedAt   string           `json:"updated_at"`
+	// Members are the people the owner has shared the product with.
+	Members []ProductMember `json:"members,omitempty"`
+}
+
+// ProductMember is one person a product is shared with, and their role.
+type ProductMember struct {
+	Username string `json:"username"`
+	Role     string `json:"role"` // owner, editor or viewer
 }

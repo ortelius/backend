@@ -6,9 +6,11 @@ package rbac
 import (
 	"context"
 	"fmt"
+	"maps"
 	"strings"
 	"time"
 
+	"github.com/arangodb/go-driver/v2/arangodb"
 	"github.com/ortelius/ortelius/v12/database"
 	"github.com/ortelius/ortelius/v12/model"
 	"gopkg.in/yaml.v2"
@@ -119,6 +121,7 @@ func ApplyRBAC(db database.DBConnection, config *RBACConfig, createUser UserCrea
 	// 1. Process orgs and build user → org/role mapping
 	userOrgMap := make(map[string][]string)
 	userMaxRole := make(map[string]string)
+	userOrgRoles := make(map[string]map[string]string)
 
 	for _, orgDef := range config.Orgs {
 		normalizedOrgName := strings.ToLower(strings.TrimSpace(orgDef.Name))
@@ -172,6 +175,10 @@ func ApplyRBAC(db database.DBConnection, config *RBACConfig, createUser UserCrea
 
 		for _, member := range orgDef.Members {
 			userOrgMap[member.Username] = append(userOrgMap[member.Username], normalizedOrgName)
+			if userOrgRoles[member.Username] == nil {
+				userOrgRoles[member.Username] = map[string]string{}
+			}
+			userOrgRoles[member.Username][normalizedOrgName] = strings.ToLower(member.Role)
 			currentRank := getRoleRank(userMaxRole[member.Username])
 			newRank := getRoleRank(member.Role)
 			if newRank > currentRank {
@@ -221,13 +228,18 @@ func ApplyRBAC(db database.DBConnection, config *RBACConfig, createUser UserCrea
 				result.Invited = append(result.Invited, username)
 				result.Invitations[username] = token
 			}
+			if err := setOrgRoles(ctx, db, username, userOrgRoles[username]); err != nil {
+				return nil, fmt.Errorf("failed to set roles of %s: %w", username, err)
+			}
 			result.Created = append(result.Created, username)
 		} else {
 			needsUpdate := false
 			if existingUser.Role != role ||
+				!maps.Equal(existingUser.OrgRoles, userOrgRoles[username]) ||
 				!stringSlicesEqual(existingUser.Orgs, orgs) {
 				existingUser.Role = role
 				existingUser.Orgs = orgs
+				existingUser.OrgRoles = userOrgRoles[username]
 				needsUpdate = true
 			}
 			if needsUpdate {
@@ -300,4 +312,16 @@ func ExportRBACConfig(ctx context.Context, db database.DBConnection) (*RBACConfi
 	}
 
 	return config, nil
+}
+
+func setOrgRoles(ctx context.Context, db database.DBConnection, username string, roles map[string]string) error {
+	cursor, err := db.Database.Query(ctx, `
+		FOR u IN users
+			FILTER u.username == @username
+			UPDATE u WITH { org_roles: @roles } IN users`,
+		&arangodb.QueryOptions{BindVars: map[string]interface{}{"username": username, "roles": roles}})
+	if err != nil {
+		return err
+	}
+	return cursor.Close()
 }

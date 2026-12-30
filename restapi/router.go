@@ -125,7 +125,7 @@ func SetupRoutes(app *fiber.App, db database.DBConnection, schema graphql.Schema
 	invitationGroup := api.Group("/invitation")
 	invitationGroup.Get("/:token", auth.GetInvitationHandler(db))
 	invitationGroup.Post("/:token/accept", auth.AcceptInvitationHandler(db))
-	invitationGroup.Post("/:token/resend", auth.ResendInvitationHandler(db, emailConfig))
+	invitationGroup.Post("/:token/resend", auth.RequireAuth(db), auth.ResendInvitationHandler(db, emailConfig))
 
 	// User Management (Admin)
 	userGroup := api.Group("/users", auth.RequireAuth(db), auth.RequireRole("admin"))
@@ -156,19 +156,19 @@ func SetupRoutes(app *fiber.App, db database.DBConnection, schema graphql.Schema
 
 	// POST /api/v1/orgs/:org/credentials
 	// Store encrypted PAT for private repo access (owner only)
-	orgGroup.Post("/:org/credentials", auth.RequireRole("owner"), org.UpdateOrgCredentials(db))
+	orgGroup.Post("/:org/credentials", org.RequireOrgRole(db, "owner"), org.UpdateOrgCredentials(db))
 
 	// DELETE /api/v1/orgs/:org/credentials/:provider
 	// Remove stored PAT for a provider (owner only)
-	orgGroup.Delete("/:org/credentials/:provider", auth.RequireRole("owner"), org.DeleteOrgCredentials(db))
+	orgGroup.Delete("/:org/credentials/:provider", org.RequireOrgRole(db, "owner"), org.DeleteOrgCredentials(db))
 
 	// POST /api/v1/orgs/:org/tracked-repos
 	// Add a repo to tracked_repos: commits to YAML + syncs to DB + unhides (owner only)
-	orgGroup.Post("/:org/tracked-repos", auth.RequireRole("owner"), github.TrackRepo(db, auth.MakeUserCreator(db, emailConfig)))
+	orgGroup.Post("/:org/tracked-repos", org.RequireOrgRole(db, "owner", "admin", "editor"), github.TrackRepo(db, auth.MakeUserCreator(db, emailConfig)))
 
 	// POST /api/v1/orgs/:org/hidden-repos
 	// Hide a tracked repo from the UI without stopping scanning (owner or admin)
-	orgGroup.Post("/:org/hidden-repos", auth.RequireRole("owner", "admin"), github.HideRepo(db))
+	orgGroup.Post("/:org/hidden-repos", org.RequireOrgRole(db, "owner", "admin", "editor"), github.HideRepo(db))
 
 	// Org member management — every mutation commits to rbac.yaml (GitOps)
 	// and then applies locally, so the git repo stays the source of truth.
@@ -177,9 +177,9 @@ func SetupRoutes(app *fiber.App, db database.DBConnection, schema graphql.Schema
 	// PATCH  /api/v1/orgs/:org/members/:username  — change a member's role (owner or admin)
 	// DELETE /api/v1/orgs/:org/members/:username  — remove a member (owner or admin)
 	orgGroup.Get("/:org/members", org.ListOrgMembers(db))
-	orgGroup.Post("/:org/members", auth.RequireRole("owner", "admin"), org.InviteOrgMember(db, emailConfig))
-	orgGroup.Patch("/:org/members/:username", auth.RequireRole("owner", "admin"), org.UpdateOrgMemberRole(db, emailConfig))
-	orgGroup.Delete("/:org/members/:username", auth.RequireRole("owner", "admin"), org.RemoveOrgMember(db, emailConfig))
+	orgGroup.Post("/:org/members", org.RequireOrgRole(db, "owner", "admin"), org.InviteOrgMember(db, emailConfig))
+	orgGroup.Patch("/:org/members/:username", org.RequireOrgRole(db, "owner", "admin"), org.UpdateOrgMemberRole(db, emailConfig))
+	orgGroup.Delete("/:org/members/:username", org.RequireOrgRole(db, "owner", "admin"), org.RemoveOrgMember(db, emailConfig))
 
 	// System-level public repo tracking — any authenticated user can add, removal gated on usage
 	// GET  /api/v1/tracked-repos              — list all tracked public repos with sync counts

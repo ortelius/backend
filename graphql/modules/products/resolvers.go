@@ -18,9 +18,10 @@ import (
 // product stops exposing data once the user loses access.
 const listQuery = `
 FOR p IN product
-	FILTER p.userid == @userid
+	FILTER p.userid == @userid OR @username IN (p.members || [])[*].username
 	SORT LOWER(p.name)
 	RETURN {
+		role: p.userid == @userid ? "owner" : FIRST(FOR m IN p.members FILTER m.username == @username RETURN m.role),
 		key: p._key, name: p.name, description: p.description,
 		release_count: LENGTH(p.releases), updated_at: p.updated_at
 	}
@@ -35,7 +36,8 @@ FOR p IN product
 	)
 	RETURN {
 		key: p._key, name: p.name, description: p.description,
-		release_count: LENGTH(releases), updated_at: p.updated_at, releases: releases
+		release_count: LENGTH(releases), updated_at: p.updated_at, releases: releases,
+		role: @role
 	}
 `
 
@@ -312,12 +314,16 @@ func listProducts(ctx context.Context, db database.DBConnection) (interface{}, e
 	if err != nil {
 		return nil, err
 	}
-	return query[map[string]interface{}](ctx, db, listQuery, map[string]interface{}{"userid": user.Key})
+	return query[map[string]interface{}](ctx, db, listQuery, map[string]interface{}{"userid": user.Key, "username": user.Username})
 }
 
 func productDetail(ctx context.Context, db database.DBConnection, user *model.User, key string) (interface{}, error) {
+	a, err := access(ctx, db, user, key, nil)
+	if err != nil {
+		return nil, err
+	}
 	found, err := query[map[string]interface{}](ctx, db, detailQuery, map[string]interface{}{
-		"key": key, "userid": user.Key, "userOrgs": user.Orgs, "latest": model.LatestVersion,
+		"key": key, "userid": a.UserID, "role": a.Role, "userOrgs": user.Orgs, "latest": model.LatestVersion,
 	})
 	if err != nil {
 		return nil, err
@@ -399,8 +405,12 @@ func updateProduct(ctx context.Context, db database.DBConnection, key, name, des
 	if name == "" {
 		return nil, fmt.Errorf("name is required")
 	}
+	a, err := access(ctx, db, user, key, model.CanContribute)
+	if err != nil {
+		return nil, err
+	}
 	updated, err := query[string](ctx, db, updateQuery, map[string]interface{}{
-		"key": key, "userid": user.Key, "name": name,
+		"key": key, "userid": a.UserID, "name": name,
 		"description": strings.TrimSpace(description),
 		"now":         time.Now().UTC().Format(time.RFC3339),
 	})
@@ -418,7 +428,11 @@ func deleteProduct(ctx context.Context, db database.DBConnection, key string) (i
 	if err != nil {
 		return nil, err
 	}
-	removed, err := query[string](ctx, db, deleteQuery, map[string]interface{}{"key": key, "userid": user.Key})
+	a, err := access(ctx, db, user, key, model.CanAdminister)
+	if err != nil {
+		return nil, err
+	}
+	removed, err := query[string](ctx, db, deleteQuery, map[string]interface{}{"key": key, "userid": a.UserID})
 	if err != nil {
 		return nil, err
 	}
@@ -432,6 +446,11 @@ func deleteProduct(ctx context.Context, db database.DBConnection, key string) (i
 // A product holds one entry per release name, so adding replaces the version.
 func changeRelease(ctx context.Context, db database.DBConnection, key, name, version string, add bool) (interface{}, error) {
 	user, err := currentUser(ctx, db)
+	if err != nil {
+		return nil, err
+	}
+
+	a, err := access(ctx, db, user, key, model.CanContribute)
 	if err != nil {
 		return nil, err
 	}
@@ -466,7 +485,7 @@ func changeRelease(ctx context.Context, db database.DBConnection, key, name, ver
 
 	updated, err := query[string](ctx, db, aql, map[string]interface{}{
 		"key":     key,
-		"userid":  user.Key,
+		"userid":  a.UserID,
 		"release": model.ProductRelease{Name: name, Version: version},
 		"now":     time.Now().UTC().Format(time.RFC3339),
 	})

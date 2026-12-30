@@ -134,8 +134,8 @@ type deploymentRow struct {
 	OwnerOrg string                   `json:"owner_org,omitempty"`
 }
 
-func productComponentNames(ctx context.Context, db database.DBConnection, key string, user *model.User) ([]string, error) {
-	return query[string](ctx, db, componentNamesQuery, map[string]interface{}{"key": key, "userid": user.Key})
+func productComponentNames(ctx context.Context, db database.DBConnection, key, userid string) ([]string, error) {
+	return query[string](ctx, db, componentNamesQuery, map[string]interface{}{"key": key, "userid": userid})
 }
 
 // productDeployments lists where the product's components run and have run.
@@ -144,7 +144,11 @@ func productDeployments(ctx context.Context, db database.DBConnection, key strin
 	if err != nil {
 		return nil, err
 	}
-	names, err := productComponentNames(ctx, db, key, user)
+	a, err := access(ctx, db, user, key, nil)
+	if err != nil {
+		return nil, err
+	}
+	names, err := productComponentNames(ctx, db, key, a.UserID)
 	if err != nil {
 		return nil, err
 	}
@@ -201,7 +205,11 @@ func removeEndpoint(ctx context.Context, db database.DBConnection, key, name, en
 	if err != nil {
 		return nil, err
 	}
-	names, err := productComponentNames(ctx, db, key, user)
+	a, err := access(ctx, db, user, key, model.CanContribute)
+	if err != nil {
+		return nil, err
+	}
+	names, err := productComponentNames(ctx, db, key, a.UserID)
 	if err != nil {
 		return nil, err
 	}
@@ -230,8 +238,12 @@ func addEndpoints(ctx context.Context, db database.DBConnection, key string, raw
 	for i, m := range mappings {
 		names[i] = m.name
 	}
+	a, err := access(ctx, db, user, key, model.CanContribute)
+	if err != nil {
+		return nil, err
+	}
 	found, err := query[deployable](ctx, db, deployableQuery, map[string]interface{}{
-		"key": key, "userid": user.Key, "userOrgs": user.Orgs, "names": names, "latest": model.LatestVersion,
+		"key": key, "userid": a.UserID, "userOrgs": user.Orgs, "names": names, "latest": model.LatestVersion,
 	})
 	if err != nil {
 		return nil, err

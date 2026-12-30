@@ -16,11 +16,11 @@ var releaseType = graphql.NewObject(graphql.ObjectConfig{
 		"org":              &graphql.Field{Type: graphql.String},
 		"available":        &graphql.Field{Type: graphql.Boolean},
 		// Registered for scanning, with no release imported yet.
-		"pending": &graphql.Field{Type: graphql.Boolean},
-		"critical":         &graphql.Field{Type: graphql.Int},
-		"high":             &graphql.Field{Type: graphql.Int},
-		"medium":           &graphql.Field{Type: graphql.Int},
-		"low":              &graphql.Field{Type: graphql.Int},
+		"pending":  &graphql.Field{Type: graphql.Boolean},
+		"critical": &graphql.Field{Type: graphql.Int},
+		"high":     &graphql.Field{Type: graphql.Int},
+		"medium":   &graphql.Field{Type: graphql.Int},
+		"low":      &graphql.Field{Type: graphql.Int},
 		// Summary card figures, the same shapes as the organization cards.
 		"dependency_count":      &graphql.Field{Type: graphql.Int},
 		"synced_endpoint_count": &graphql.Field{Type: graphql.Int},
@@ -48,6 +48,8 @@ var productType = graphql.NewObject(graphql.ObjectConfig{
 		"release_count": &graphql.Field{Type: graphql.Int},
 		"updated_at":    &graphql.Field{Type: graphql.String},
 		"releases":      &graphql.Field{Type: graphql.NewList(releaseType)},
+		// The signed-in user's role: owner, editor or viewer.
+		"role": &graphql.Field{Type: graphql.String},
 	},
 })
 
@@ -83,6 +85,15 @@ var suggestionReportType = graphql.NewObject(graphql.ObjectConfig{
 	},
 })
 
+var memberType = graphql.NewObject(graphql.ObjectConfig{
+	Name: "ProductMember",
+	Fields: graphql.Fields{
+		"username": &graphql.Field{Type: graphql.String},
+		"role":     &graphql.Field{Type: graphql.String},
+		"creator":  &graphql.Field{Type: graphql.Boolean},
+	},
+})
+
 func required() *graphql.ArgumentConfig {
 	return &graphql.ArgumentConfig{Type: graphql.NewNonNull(graphql.String)}
 }
@@ -106,6 +117,13 @@ func GetQueryFields(db database.DBConnection) graphql.Fields {
 			Args: graphql.FieldConfigArgument{"key": required()},
 			Resolve: func(p graphql.ResolveParams) (interface{}, error) {
 				return getProduct(p.Context, db, arg(p, "key"))
+			},
+		},
+		"productMembers": &graphql.Field{
+			Type: graphql.NewList(memberType),
+			Args: graphql.FieldConfigArgument{"key": required()},
+			Resolve: func(p graphql.ResolveParams) (interface{}, error) {
+				return productMembers(p.Context, db, arg(p, "key"))
 			},
 		},
 		"productSuggestions": &graphql.Field{
@@ -213,6 +231,14 @@ func GetMutationFields(db database.DBConnection) graphql.Fields {
 			Args: graphql.FieldConfigArgument{"key": required()},
 			Resolve: func(p graphql.ResolveParams) (interface{}, error) {
 				return deleteProduct(p.Context, db, arg(p, "key"))
+			},
+		},
+		"setProductMember": &graphql.Field{
+			Type: graphql.NewList(memberType),
+			// An empty role removes the person.
+			Args: graphql.FieldConfigArgument{"key": required(), "username": required(), "role": required()},
+			Resolve: func(p graphql.ResolveParams) (interface{}, error) {
+				return setProductMember(p.Context, db, arg(p, "key"), arg(p, "username"), arg(p, "role"))
 			},
 		},
 		"addProductRelease":    change(true),
