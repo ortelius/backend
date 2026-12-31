@@ -91,6 +91,7 @@ var OrgPostDeploymentType = graphql.NewObject(graphql.ObjectConfig{
 		"new_low":                &graphql.Field{Type: graphql.Int},
 		"known_exploited":        &graphql.Field{Type: graphql.Int},
 		"impacted_endpoints":     &graphql.Field{Type: graphql.Int},
+		"impacted_endpoint_names": &graphql.Field{Type: graphql.NewList(graphql.String)},
 		"fixes_available":        &graphql.Field{Type: graphql.Int},
 		"last_deployment":        &graphql.Field{Type: graphql.String},
 		"oldest_unresolved_days": &graphql.Field{Type: graphql.Int},

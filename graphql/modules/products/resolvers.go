@@ -166,6 +166,8 @@ const releaseSummary = `
 					new_low: LENGTH(deployed_new[* FILTER CURRENT == "LOW"]),
 					known_exploited: null,
 					impacted_endpoints: LENGTH(UNIQUE(open_new[*].endpoint)),
+					// So that a product can count each endpoint once.
+					impacted_endpoint_names: UNIQUE(open_new[*].endpoint),
 					fixes_available: null,
 					last_deployment: MAX(deployed[*].synced),
 					oldest_unresolved_days: LENGTH(open_new) == 0 ? null : DATE_DIFF(MIN(open_new[*].ts), DATE_NOW(), "d")
