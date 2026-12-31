@@ -198,6 +198,11 @@ func InviteOrgMember(db database.DBConnection, emailConfig *auth.EmailConfig) fi
 			}
 		}
 
+		// So the email to an existing user can say who added them.
+		if userExists {
+			defer auth.RecordOrgSharer(req.Username, orgName, requester)()
+		}
+
 		// 1. GitOps: commit membership to rbac.yaml. Email is intentionally
 		//    NOT passed — the YAML never carries PII.
 		updatedYaml, err := gitops.AddOrgMember(orgName, req.Username, req.Role, requester)

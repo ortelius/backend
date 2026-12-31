@@ -11,6 +11,7 @@ import (
 
 	"github.com/ortelius/ortelius/v12/database"
 	"github.com/ortelius/ortelius/v12/model"
+	"github.com/ortelius/ortelius/v12/restapi/modules/auth"
 )
 
 // Sharing a collection never grants access to software: every entry is checked
@@ -364,5 +365,5 @@ func collectionMembers(ctx context.Context, db database.DBConnection, key string
 }
 
 func setCollectionMember(ctx context.Context, db database.DBConnection, key, username, role string) (interface{}, error) {
-	return setMember(ctx, db, sharing{"collection", collectionAccess, collectionMembersQuery}, key, username, role)
+	return setMember(ctx, db, sharing{auth.SharedCollection, "software_collection", collectionAccess, collectionMembersQuery}, key, username, role)
 }

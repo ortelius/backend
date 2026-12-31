@@ -43,10 +43,13 @@ func claimOwners(ctx context.Context, db database.DBConnection, user *model.User
 			continue
 		}
 
+		claim := user.Username + "/" + name
+		rbac.Claiming.Store(claim, true)
 		yaml, claimed, err := gitops.ClaimOrg(owner, user.Username)
 		if err == nil && claimed {
 			err = applyRBAC(db, yaml, createUser)
 		}
+		rbac.Claiming.Delete(claim)
 		switch {
 		case err != nil:
 			fmt.Printf("Failed to make %s the owner of %s: %v\n", user.Username, name, err)

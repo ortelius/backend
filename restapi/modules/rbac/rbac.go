@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/arangodb/go-driver/v2/arangodb"
@@ -101,6 +102,30 @@ func getRoleRank(role string) int {
 	default:
 		return 0
 	}
+}
+
+// OnOrgAccessGranted is called when an existing user is added to an
+// organization. The auth package sets it to email the user.
+var OnOrgAccessGranted func(ctx context.Context, user model.User, org, role string)
+
+// Claiming holds username + "/" + lowercase org while a user is claiming that
+// organization for themselves, which is not a share and sends nothing.
+var Claiming sync.Map
+
+// addedOrgs returns the organizations in after that are not in before.
+func addedOrgs(before, after []string) []string {
+	had := make(map[string]bool, len(before))
+	for _, org := range before {
+		had[strings.ToLower(org)] = true
+	}
+	var added []string
+	for _, org := range after {
+		if !had[strings.ToLower(org)] {
+			had[strings.ToLower(org)] = true
+			added = append(added, org)
+		}
+	}
+	return added
 }
 
 // ApplyRBAC syncs the parsed RBAC config to ArangoDB.
@@ -234,6 +259,7 @@ func ApplyRBAC(db database.DBConnection, config *RBACConfig, createUser UserCrea
 			result.Created = append(result.Created, username)
 		} else {
 			needsUpdate := false
+			added := addedOrgs(existingUser.Orgs, orgs)
 			if existingUser.Role != role ||
 				!maps.Equal(existingUser.OrgRoles, userOrgRoles[username]) ||
 				!stringSlicesEqual(existingUser.Orgs, orgs) {
@@ -248,6 +274,14 @@ func ApplyRBAC(db database.DBConnection, config *RBACConfig, createUser UserCrea
 					return nil, fmt.Errorf("failed to update user %s: %w", username, err)
 				}
 				result.Updated = append(result.Updated, username)
+				if OnOrgAccessGranted != nil {
+					for _, org := range added {
+						if _, own := Claiming.Load(username + "/" + strings.ToLower(org)); own {
+							continue
+						}
+						OnOrgAccessGranted(ctx, *existingUser, org, userOrgRoles[username][org])
+					}
+				}
 			}
 		}
 		delete(existingUserMap, username)

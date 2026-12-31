@@ -3,6 +3,7 @@ package products
 import (
 	"context"
 	"fmt"
+	"log"
 	"slices"
 	"strings"
 	"time"
@@ -74,6 +75,17 @@ func productMembers(ctx context.Context, db database.DBConnection, key string) (
 	return memberList(ctx, db, a)
 }
 
+// notifyShared emails the user. The share has already been stored, so a
+// failure here is only logged.
+func notifyShared(ctx context.Context, db database.DBConnection, s sharing, key string, to model.User, role, by string) {
+	names, err := query[string](ctx, db, "RETURN DOCUMENT(@store, @key).name", map[string]interface{}{"store": s.store, "key": key})
+	if err != nil || len(names) == 0 {
+		log.Printf("could not tell %s about a shared %s: %v", to.Username, s.noun, err)
+		return
+	}
+	auth.NotifyShared(to, auth.ShareNotice{Kind: s.noun, Name: names[0], Key: key, Role: role, SharedBy: by})
+}
+
 func memberList(ctx context.Context, db database.DBConnection, a productAccess) (interface{}, error) {
 	owner, err := query[string](ctx, db, ownerQuery, map[string]interface{}{"userid": a.UserID})
 	if err != nil {
@@ -105,12 +117,13 @@ func withMember(members []model.ProductMember, username, role string) []model.Pr
 // sharing is what differs between the things that can be shared.
 type sharing struct {
 	noun   string
+	store  string // collection holding the shared documents
 	access func(context.Context, database.DBConnection, *model.User, string, func(string) bool) (productAccess, error)
 	update string // AQL that stores the members
 }
 
 func setProductMember(ctx context.Context, db database.DBConnection, key, username, role string) (interface{}, error) {
-	return setMember(ctx, db, sharing{"product", access, membersQuery}, key, username, role)
+	return setMember(ctx, db, sharing{auth.SharedProduct, "product", access, membersQuery}, key, username, role)
 }
 
 // setMember shares with an existing user, changes their role, or with an empty
@@ -131,6 +144,7 @@ func setMember(ctx context.Context, db database.DBConnection, s sharing, key, us
 		return nil, err
 	}
 
+	var shared *model.User // set when someone gains access they did not have
 	if role != "" {
 		if role != model.RoleOwner && role != model.RoleEditor && role != model.RoleViewer {
 			return nil, fmt.Errorf("role must be owner, editor or viewer")
@@ -143,6 +157,9 @@ func setMember(ctx context.Context, db database.DBConnection, s sharing, key, us
 			return nil, fmt.Errorf("%s created this %s and is always an Administrator", username, s.noun)
 		}
 		username = invited.Username
+		if !slices.ContainsFunc(a.Members, func(m model.ProductMember) bool { return m.Username == username }) {
+			shared = invited
+		}
 	}
 
 	a.Members = withMember(a.Members, username, role)
@@ -150,6 +167,9 @@ func setMember(ctx context.Context, db database.DBConnection, s sharing, key, us
 		"key": key, "members": a.Members, "now": time.Now().UTC().Format(time.RFC3339),
 	}); err != nil {
 		return nil, err
+	}
+	if shared != nil {
+		notifyShared(ctx, db, s, key, *shared, role, user.Username)
 	}
 	return memberList(ctx, db, a)
 }
