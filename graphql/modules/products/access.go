@@ -102,10 +102,21 @@ func withMember(members []model.ProductMember, username, role string) []model.Pr
 	return out
 }
 
-// setProductMember shares the product with an existing user, changes their
-// role, or with an empty role removes them. Only an owner may do this, except
-// that anyone may remove themselves.
+// sharing is what differs between the things that can be shared.
+type sharing struct {
+	noun   string
+	access func(context.Context, database.DBConnection, *model.User, string, func(string) bool) (productAccess, error)
+	update string // AQL that stores the members
+}
+
 func setProductMember(ctx context.Context, db database.DBConnection, key, username, role string) (interface{}, error) {
+	return setMember(ctx, db, sharing{"product", access, membersQuery}, key, username, role)
+}
+
+// setMember shares with an existing user, changes their role, or with an empty
+// role removes them. Only an owner may do this, except that anyone may remove
+// themselves.
+func setMember(ctx context.Context, db database.DBConnection, s sharing, key, username, role string) (interface{}, error) {
 	user, err := currentUser(ctx, db)
 	if err != nil {
 		return nil, err
@@ -115,7 +126,7 @@ func setProductMember(ctx context.Context, db database.DBConnection, key, userna
 	if role == "" && username == user.Username {
 		allowed = nil
 	}
-	a, err := access(ctx, db, user, key, allowed)
+	a, err := s.access(ctx, db, user, key, allowed)
 	if err != nil {
 		return nil, err
 	}
@@ -129,13 +140,13 @@ func setProductMember(ctx context.Context, db database.DBConnection, key, userna
 			return nil, fmt.Errorf("there is no active user named %q", username)
 		}
 		if invited.Key == a.UserID {
-			return nil, fmt.Errorf("%s created this product and is always an Administrator", username)
+			return nil, fmt.Errorf("%s created this %s and is always an Administrator", username, s.noun)
 		}
 		username = invited.Username
 	}
 
 	a.Members = withMember(a.Members, username, role)
-	if _, err := query[string](ctx, db, membersQuery, map[string]interface{}{
+	if _, err := query[string](ctx, db, s.update, map[string]interface{}{
 		"key": key, "members": a.Members, "now": time.Now().UTC().Format(time.RFC3339),
 	}); err != nil {
 		return nil, err

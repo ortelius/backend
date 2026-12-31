@@ -166,7 +166,7 @@ func InitializeDatabase() DBConnection {
 	//
 
 	collections = make(map[string]arangodb.Collection)
-	collectionNames := []string{"release", "sbom", "purl", "cve", "endpoint", "sync", "metadata", "cve_lifecycle", "users", "invitations", "roles", "orgs", "system_tracked_repos", "product", "release_stats"}
+	collectionNames := []string{"release", "sbom", "purl", "cve", "endpoint", "sync", "metadata", "cve_lifecycle", "users", "invitations", "roles", "orgs", "system_tracked_repos", "product", "release_stats", "software_collection"}
 
 	for _, collectionName := range collectionNames {
 		var col arangodb.Collection
@@ -255,6 +255,9 @@ func InitializeDatabase() DBConnection {
 
 		// Product collections are listed per owning user
 		{Collection: "product", IdxName: "product_userid", IdxField: []string{"userid"}, Unique: false},
+
+		// Software collections are listed per owning user
+		{Collection: "software_collection", IdxName: "software_collection_userid", IdxField: []string{"userid"}, Unique: false},
 
 		// CVE Lifecycle indexes
 		{Collection: "cve_lifecycle", IdxName: "lifecycle_cve_id", IdxField: []string{"cve_id"}, Unique: false},

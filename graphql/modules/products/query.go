@@ -103,9 +103,46 @@ func arg(p graphql.ResolveParams, name string) string {
 	return s
 }
 
+var collectionType = graphql.NewObject(graphql.ObjectConfig{
+	Name: "SoftwareCollection",
+	Fields: graphql.Fields{
+		"key":           &graphql.Field{Type: graphql.String},
+		"name":          &graphql.Field{Type: graphql.String},
+		"description":   &graphql.Field{Type: graphql.String},
+		"role":          &graphql.Field{Type: graphql.String},
+		"updated_at":    &graphql.Field{Type: graphql.String},
+		"org_count":     &graphql.Field{Type: graphql.Int},
+		"project_count": &graphql.Field{Type: graphql.Int},
+		// Entries the viewer may not see.
+		"hidden_count": &graphql.Field{Type: graphql.Int},
+		"orgs":         &graphql.Field{Type: graphql.NewList(graphql.String)},
+		"projects":     &graphql.Field{Type: graphql.NewList(releaseType)},
+	},
+})
+
 // GetQueryFields returns the product queries to be mounted in the root schema.
 func GetQueryFields(db database.DBConnection) graphql.Fields {
 	return graphql.Fields{
+		"myCollections": &graphql.Field{
+			Type: graphql.NewList(collectionType),
+			Resolve: func(p graphql.ResolveParams) (interface{}, error) {
+				return listCollections(p.Context, db)
+			},
+		},
+		"softwareCollection": &graphql.Field{
+			Type: collectionType,
+			Args: graphql.FieldConfigArgument{"key": required()},
+			Resolve: func(p graphql.ResolveParams) (interface{}, error) {
+				return getCollection(p.Context, db, arg(p, "key"))
+			},
+		},
+		"collectionMembers": &graphql.Field{
+			Type: graphql.NewList(memberType),
+			Args: graphql.FieldConfigArgument{"key": required()},
+			Resolve: func(p graphql.ResolveParams) (interface{}, error) {
+				return collectionMembers(p.Context, db, arg(p, "key"))
+			},
+		},
 		"myProducts": &graphql.Field{
 			Type: graphql.NewList(productType),
 			Resolve: func(p graphql.ResolveParams) (interface{}, error) {
@@ -188,7 +225,52 @@ func GetMutationFields(db database.DBConnection) graphql.Fields {
 		},
 	})
 
+	item := func(add bool) *graphql.Field {
+		return &graphql.Field{
+			Type: collectionType,
+			// kind is "org" or "project".
+			Args: graphql.FieldConfigArgument{"key": required(), "kind": required(), "name": required()},
+			Resolve: func(p graphql.ResolveParams) (interface{}, error) {
+				return changeItem(p.Context, db, arg(p, "key"), arg(p, "kind"), arg(p, "name"), add)
+			},
+		}
+	}
+
 	return graphql.Fields{
+		"createCollection": &graphql.Field{
+			Type: collectionType,
+			Args: graphql.FieldConfigArgument{
+				"name":        required(),
+				"description": &graphql.ArgumentConfig{Type: graphql.String},
+			},
+			Resolve: func(p graphql.ResolveParams) (interface{}, error) {
+				return createCollection(p.Context, db, arg(p, "name"), arg(p, "description"))
+			},
+		},
+		"updateCollection": &graphql.Field{
+			Type: collectionType,
+			Args: graphql.FieldConfigArgument{"key": required(), "name": required(), "description": required()},
+			Resolve: func(p graphql.ResolveParams) (interface{}, error) {
+				return updateCollection(p.Context, db, arg(p, "key"), arg(p, "name"), arg(p, "description"))
+			},
+		},
+		"deleteCollection": &graphql.Field{
+			Type: graphql.Boolean,
+			Args: graphql.FieldConfigArgument{"key": required()},
+			Resolve: func(p graphql.ResolveParams) (interface{}, error) {
+				return deleteCollection(p.Context, db, arg(p, "key"))
+			},
+		},
+		"setCollectionMember": &graphql.Field{
+			Type: graphql.NewList(memberType),
+			// An empty role removes the person.
+			Args: graphql.FieldConfigArgument{"key": required(), "username": required(), "role": required()},
+			Resolve: func(p graphql.ResolveParams) (interface{}, error) {
+				return setCollectionMember(p.Context, db, arg(p, "key"), arg(p, "username"), arg(p, "role"))
+			},
+		},
+		"addCollectionItem":    item(true),
+		"removeCollectionItem": item(false),
 		"removeProductEndpoint": &graphql.Field{
 			Type: productType,
 			Args: graphql.FieldConfigArgument{"key": required(), "name": required(), "endpoint": required()},
