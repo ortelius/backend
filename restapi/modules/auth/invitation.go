@@ -23,20 +23,26 @@ func CreateInvitation(ctx context.Context, db database.DBConnection, emailConfig
 	invitation := model.NewInvitation(username, email, token, role)
 	invitation.InvitedBy, invitation.Org = invitedBy, org
 
+	if err := saveAndSendInvitation(ctx, db, emailConfig, invitation); err != nil {
+		return nil, err
+	}
+	return invitation, nil
+}
+
+func saveAndSendInvitation(ctx context.Context, db database.DBConnection, emailConfig *EmailConfig, invitation *model.Invitation) error {
 	// Save to database
-	_, err = db.Collections["invitations"].CreateDocument(ctx, invitation)
-	if err != nil {
-		return nil, fmt.Errorf("failed to save invitation: %w", err)
+	if _, err := db.Collections["invitations"].CreateDocument(ctx, invitation); err != nil {
+		return fmt.Errorf("failed to save invitation: %w", err)
 	}
 
 	// Send invitation email
 	if err := SendInvitationEmail(emailConfig, invitation); err != nil {
 		// Log error but don't fail - invitation still created
-		fmt.Printf("⚠️  Failed to send invitation email to %s: %v\n", email, err)
-		fmt.Printf("   Invitation link: %s/invitation/%s\n", emailConfig.BaseURL, token)
+		fmt.Printf("⚠️  Failed to send invitation email to %s: %v\n", invitation.Email, err)
+		fmt.Printf("   Invitation link: %s/invitation/%s\n", emailConfig.BaseURL, invitation.Token)
 	}
 
-	return invitation, nil
+	return nil
 }
 
 // GetInvitation retrieves an invitation by token

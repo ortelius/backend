@@ -163,6 +163,9 @@ type Invitation struct {
 	ResendCount int        `json:"resend_count"`
 	InvitedBy   string     `json:"invited_by,omitempty"`
 	Org         string     `json:"org,omitempty"`
+	// A product or collection shared with the invited person, if any.
+	SharedKind string `json:"shared_kind,omitempty"`
+	SharedName string `json:"shared_name,omitempty"`
 }
 
 // NewInvitation creates a new invitation

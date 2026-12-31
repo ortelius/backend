@@ -220,6 +220,17 @@ func InviteOrgMember(db database.DBConnection, emailConfig *auth.EmailConfig) fi
 			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "failed to apply membership change"})
 		}
 
+		// Someone who has not accepted an earlier invitation cannot sign in yet,
+		// so send a new one that names this organization.
+		if userExists && existingUser.Status == "pending" {
+			err := auth.SendShareInvitation(ctx, db, *existingUser, auth.ShareNotice{
+				Kind: auth.SharedOrganization, Name: orgName, Role: req.Role, SharedBy: requester,
+			})
+			if err != nil {
+				fmt.Printf("WARNING: failed to send invitation to %s: %v\n", req.Username, err)
+			}
+		}
+
 		if userExists {
 			return c.Status(fiber.StatusOK).JSON(fiber.Map{
 				"success":  true,

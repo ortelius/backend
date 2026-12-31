@@ -100,9 +100,10 @@ func renderShareEmail(baseURL, username string, n ShareNotice) (subject, body st
 }
 
 // NotifyShared emails the user in the background, so a slow or broken mail
-// server never fails or delays the change itself.
+// server never fails or delays the change itself. Someone who has not accepted
+// their invitation cannot sign in yet, so they get SendShareInvitation instead.
 func NotifyShared(user model.User, n ShareNotice) {
-	if user.Email == "" || user.Status == "removed" || user.Username == n.SharedBy {
+	if user.Email == "" || user.Status == "removed" || user.Status == "pending" || user.Username == n.SharedBy {
 		return
 	}
 	config := LoadEmailConfig()

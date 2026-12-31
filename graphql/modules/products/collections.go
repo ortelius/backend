@@ -364,6 +364,6 @@ func collectionMembers(ctx context.Context, db database.DBConnection, key string
 	return memberList(ctx, db, a)
 }
 
-func setCollectionMember(ctx context.Context, db database.DBConnection, key, username, role string) (interface{}, error) {
-	return setMember(ctx, db, sharing{auth.SharedCollection, "software_collection", collectionAccess, collectionMembersQuery}, key, username, role)
+func setCollectionMember(ctx context.Context, db database.DBConnection, key, username, role, email string) (interface{}, error) {
+	return setMember(ctx, db, sharing{auth.SharedCollection, "software_collection", collectionAccess, collectionMembersQuery}, key, username, role, email)
 }

@@ -83,7 +83,12 @@ func notifyShared(ctx context.Context, db database.DBConnection, s sharing, key 
 		log.Printf("could not tell %s about a shared %s: %v", to.Username, s.noun, err)
 		return
 	}
-	auth.NotifyShared(to, auth.ShareNotice{Kind: s.noun, Name: names[0], Key: key, Role: role, SharedBy: by})
+	n := auth.ShareNotice{Kind: s.noun, Name: names[0], Key: key, Role: role, SharedBy: by}
+	if to.Status != "pending" {
+		auth.NotifyShared(to, n)
+	} else if err := auth.SendShareInvitation(ctx, db, to, n); err != nil {
+		log.Printf("could not invite %s to a shared %s: %v", to.Username, s.noun, err)
+	}
 }
 
 func memberList(ctx context.Context, db database.DBConnection, a productAccess) (interface{}, error) {
@@ -122,14 +127,14 @@ type sharing struct {
 	update string // AQL that stores the members
 }
 
-func setProductMember(ctx context.Context, db database.DBConnection, key, username, role string) (interface{}, error) {
-	return setMember(ctx, db, sharing{auth.SharedProduct, "product", access, membersQuery}, key, username, role)
+func setProductMember(ctx context.Context, db database.DBConnection, key, username, role, email string) (interface{}, error) {
+	return setMember(ctx, db, sharing{auth.SharedProduct, "product", access, membersQuery}, key, username, role, email)
 }
 
-// setMember shares with an existing user, changes their role, or with an empty
-// role removes them. Only an owner may do this, except that anyone may remove
+// setMember shares with a user, changes their role, or with an empty role
+// removes them. Someone who has not signed up is invited if email is given. Only an owner may do this, except that anyone may remove
 // themselves.
-func setMember(ctx context.Context, db database.DBConnection, s sharing, key, username, role string) (interface{}, error) {
+func setMember(ctx context.Context, db database.DBConnection, s sharing, key, username, role, email string) (interface{}, error) {
 	user, err := currentUser(ctx, db)
 	if err != nil {
 		return nil, err
@@ -144,20 +149,31 @@ func setMember(ctx context.Context, db database.DBConnection, s sharing, key, us
 		return nil, err
 	}
 
-	var shared *model.User // set when someone gains access they did not have
+	var shared *model.User // set when the person is to be emailed
 	if role != "" {
 		if role != model.RoleOwner && role != model.RoleEditor && role != model.RoleViewer {
 			return nil, fmt.Errorf("role must be owner, editor or viewer")
 		}
 		invited, err := auth.LoadUserByUsername(ctx, db, username)
-		if err != nil || invited == nil || !invited.IsActive {
+		email = strings.TrimSpace(email)
+		if err != nil || invited == nil {
+			if invited, err = auth.InviteNewUser(ctx, db, username, email, user.Username); err != nil {
+				return nil, err
+			}
+		} else if email != "" && !strings.EqualFold(email, invited.Email) {
+			return nil, fmt.Errorf("the username %q is taken. To share with that user, leave the email blank", username)
+		}
+		pending := invited.Status == "pending"
+		if !pending && !invited.IsActive {
 			return nil, fmt.Errorf("there is no active user named %q", username)
 		}
 		if invited.Key == a.UserID {
 			return nil, fmt.Errorf("%s created this %s and is always an Administrator", username, s.noun)
 		}
 		username = invited.Username
-		if !slices.ContainsFunc(a.Members, func(m model.ProductMember) bool { return m.Username == username }) {
+		i := slices.IndexFunc(a.Members, func(m model.ProductMember) bool { return m.Username == username })
+		// Inviting a pending user again, with the same role, resends the email.
+		if i < 0 || (pending && a.Members[i].Role == role) {
 			shared = invited
 		}
 	}

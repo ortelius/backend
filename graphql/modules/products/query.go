@@ -264,9 +264,9 @@ func GetMutationFields(db database.DBConnection) graphql.Fields {
 		"setCollectionMember": &graphql.Field{
 			Type: graphql.NewList(memberType),
 			// An empty role removes the person.
-			Args: graphql.FieldConfigArgument{"key": required(), "username": required(), "role": required()},
+			Args: graphql.FieldConfigArgument{"key": required(), "username": required(), "role": required(), "email": &graphql.ArgumentConfig{Type: graphql.String}},
 			Resolve: func(p graphql.ResolveParams) (interface{}, error) {
-				return setCollectionMember(p.Context, db, arg(p, "key"), arg(p, "username"), arg(p, "role"))
+				return setCollectionMember(p.Context, db, arg(p, "key"), arg(p, "username"), arg(p, "role"), arg(p, "email"))
 			},
 		},
 		"addCollectionItem":    item(true),
@@ -318,9 +318,9 @@ func GetMutationFields(db database.DBConnection) graphql.Fields {
 		"setProductMember": &graphql.Field{
 			Type: graphql.NewList(memberType),
 			// An empty role removes the person.
-			Args: graphql.FieldConfigArgument{"key": required(), "username": required(), "role": required()},
+			Args: graphql.FieldConfigArgument{"key": required(), "username": required(), "role": required(), "email": &graphql.ArgumentConfig{Type: graphql.String}},
 			Resolve: func(p graphql.ResolveParams) (interface{}, error) {
-				return setProductMember(p.Context, db, arg(p, "key"), arg(p, "username"), arg(p, "role"))
+				return setProductMember(p.Context, db, arg(p, "key"), arg(p, "username"), arg(p, "role"), arg(p, "email"))
 			},
 		},
 		"addProductRelease":    change(true),

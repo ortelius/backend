@@ -50,6 +50,8 @@ type InvitationEmailData struct {
 	Role           string
 	InvitedBy      string // empty when the person signed themselves up
 	Org            string
+	SharedKind     string // "product" or "collection", when one was shared
+	SharedName     string
 	InvitationLink string
 	ExpiresIn      string
 }
@@ -74,6 +76,8 @@ func SendInvitationEmail(config *EmailConfig, invitation *model.Invitation) erro
 		Role:           roleTitle(invitation.Role),
 		InvitedBy:      invitation.InvitedBy,
 		Org:            invitation.Org,
+		SharedKind:     invitation.SharedKind,
+		SharedName:     invitation.SharedName,
 		InvitationLink: fmt.Sprintf("%s/invitation/%s", config.BaseURL, invitation.Token),
 		ExpiresIn:      "48 hours",
 	}
@@ -164,12 +168,13 @@ func renderInvitationEmail(data InvitationEmailData) (string, error) {
 
 		<p>Hello,</p>
 
-		<p>{{if .InvitedBy}}<strong>{{.InvitedBy}}</strong> has invited you{{else}}You have been invited{{end}} to collaborate{{if .Org}} on <strong>{{.Org}}</strong>{{end}} in Ortelius, a platform for tracking software releases, deployment information, and newly disclosed vulnerabilities.</p>
+		<p>{{if .InvitedBy}}<strong>{{.InvitedBy}}</strong> has invited you{{else}}You have been invited{{end}} to collaborate{{if .Org}} on <strong>{{.Org}}</strong>{{end}}{{if .SharedName}} on the {{.SharedKind}} <strong>{{.SharedName}}</strong>{{end}} in Ortelius, a platform for tracking software releases, deployment information, and newly disclosed vulnerabilities.</p>
 
 		<h3>Your Access Details</h3>
 		<div style="background-color: #f2f2f2; padding: 8px 20px; border-radius: 8px;">
 			{{if .InvitedBy}}<p><strong>Invited by:</strong> {{.InvitedBy}}</p>{{end}}
 			{{if .Org}}<p><strong>Organization:</strong> {{.Org}}</p>{{end}}
+			{{if .SharedName}}<p><strong>Shared {{.SharedKind}}:</strong> {{.SharedName}}</p>{{end}}
 			<p><strong>Access Role:</strong> {{.Role}}</p>
 			<p><strong>Username:</strong> {{.Username}}</p>
 			<p><strong>Email:</strong> {{.Email}}</p>

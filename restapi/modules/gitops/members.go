@@ -157,6 +157,23 @@ func SetOrgMemberRole(orgName, username, role, changedBy string) (string, error)
 	})
 }
 
+// AddInvitedUser lists a new account in the top-level users list, without an
+// organization, commits, and pushes. It is used when a product or collection is
+// shared with someone who has not signed up.
+func AddInvitedUser(username, invitedBy string) (string, error) {
+	commitMsg := fmt.Sprintf("feat: add user %s (invited by %s)", username, invitedBy)
+
+	return mutateRBACRepo(commitMsg, func(config *Config) (bool, error) {
+		for _, u := range config.Users {
+			if u.Username == username {
+				return false, nil
+			}
+		}
+		config.Users = append(config.Users, User{Username: username, AuthProvider: "local"})
+		return true, nil
+	})
+}
+
 // RemoveOrgMember removes username from the org's members list, commits, and
 // pushes. If the user belongs to no other org afterward they are also removed
 // from the top-level users list, which causes rbac.ApplyRBAC to deactivate
