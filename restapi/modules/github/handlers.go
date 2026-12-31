@@ -742,9 +742,57 @@ func SearchPublicRepos(_ database.DBConnection) fiber.Handler {
 	}
 }
 
+// GitHub's plain search also matches descriptions and READMEs, so the searches
+// here are limited to owner and repository names.
+
+const searchLimit = 20
+
+// githubSearchQueries returns the searches to run for what was typed, the most
+// wanted first: the organization's or user's own repositories, then
+// repositories whose name matches.
+func githubSearchQueries(query string) []string {
+	query = strings.TrimSpace(query)
+	if owner, name, ok := strings.Cut(query, "/"); ok {
+		return []string{fmt.Sprintf("%s in:name user:%s fork:true is:public", name, owner)}
+	}
+	byName := query + " in:name is:public"
+	if strings.ContainsAny(query, " :") {
+		return []string{byName}
+	}
+	return []string{fmt.Sprintf("user:%s fork:true is:public", query), byName}
+}
+
 func searchGitHub(query string) ([]SearchPublicReposResult, error) {
-	apiURL := fmt.Sprintf("https://api.github.com/search/repositories?q=%s+is:public&per_page=20&sort=stars",
-		url.QueryEscape(query))
+	var repos []SearchPublicReposResult
+	seen := map[string]bool{}
+	var firstErr error
+	ok := false
+	for _, q := range githubSearchQueries(query) {
+		found, err := runGitHubSearch(q)
+		if err != nil {
+			// GitHub rejects user: for a name that is not an account.
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		ok = true
+		for _, repo := range found {
+			if !seen[repo.FullName] && len(repos) < searchLimit {
+				seen[repo.FullName] = true
+				repos = append(repos, repo)
+			}
+		}
+	}
+	if !ok {
+		return nil, firstErr
+	}
+	return repos, nil
+}
+
+func runGitHubSearch(q string) ([]SearchPublicReposResult, error) {
+	apiURL := fmt.Sprintf("https://api.github.com/search/repositories?q=%s&per_page=%d&sort=stars",
+		url.QueryEscape(q), searchLimit)
 
 	req, err := http.NewRequest("GET", apiURL, nil)
 	if err != nil {
@@ -800,7 +848,7 @@ func searchGitHub(query string) ([]SearchPublicReposResult, error) {
 }
 
 func searchGitLab(query string) ([]SearchPublicReposResult, error) {
-	apiURL := fmt.Sprintf("https://gitlab.com/api/v4/projects?search=%s&visibility=public&per_page=20&order_by=star_count",
+	apiURL := fmt.Sprintf("https://gitlab.com/api/v4/projects?search=%s&search_namespaces=true&visibility=public&per_page=100&order_by=star_count",
 		url.QueryEscape(query))
 
 	req, err := http.NewRequest("GET", apiURL, nil)
@@ -838,6 +886,10 @@ func searchGitLab(query string) ([]SearchPublicReposResult, error) {
 
 	var repos []SearchPublicReposResult
 	for _, item := range items {
+		// The API also matches descriptions.
+		if len(repos) == searchLimit || !strings.Contains(strings.ToLower(item.PathWithNamespace), strings.ToLower(query)) {
+			continue
+		}
 		repos = append(repos, SearchPublicReposResult{
 			Provider:    "gitlab",
 			Owner:       item.Namespace.Path,
