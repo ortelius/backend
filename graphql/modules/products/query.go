@@ -103,6 +103,24 @@ func arg(p graphql.ResolveParams, name string) string {
 	return s
 }
 
+var packageUseType = graphql.NewObject(graphql.ObjectConfig{
+	Name: "PackageUse",
+	Fields: graphql.Fields{
+		"component":       &graphql.Field{Type: graphql.String},
+		"version":         &graphql.Field{Type: graphql.String},
+		"package":         &graphql.Field{Type: graphql.String},
+		"package_version": &graphql.Field{Type: graphql.String},
+		"endpoints":       &graphql.Field{Type: graphql.NewList(graphql.String)},
+		"products": &graphql.Field{Type: graphql.NewList(graphql.NewObject(graphql.ObjectConfig{
+			Name: "PackageUseProduct",
+			Fields: graphql.Fields{
+				"key":  &graphql.Field{Type: graphql.String},
+				"name": &graphql.Field{Type: graphql.String},
+			},
+		}))},
+	},
+})
+
 var collectionType = graphql.NewObject(graphql.ObjectConfig{
 	Name: "SoftwareCollection",
 	Fields: graphql.Fields{
@@ -193,6 +211,24 @@ func GetQueryFields(db database.DBConnection) graphql.Fields {
 			Args: graphql.FieldConfigArgument{"org": required()},
 			Resolve: func(p graphql.ResolveParams) (interface{}, error) {
 				return orgComponents(p.Context, db, arg(p, "org"))
+			},
+		},
+		"publishedPackageSearch": &graphql.Field{
+			Type: graphql.NewList(packageUseType),
+			Args: graphql.FieldConfigArgument{
+				"search":     required(),
+				"version":    &graphql.ArgumentConfig{Type: graphql.String},
+				"collection": &graphql.ArgumentConfig{Type: graphql.String}, // empty searches My Software
+			},
+			Resolve: func(p graphql.ResolveParams) (interface{}, error) {
+				return publishedPackageSearch(p.Context, db, arg(p, "search"), arg(p, "version"), arg(p, "collection"))
+			},
+		},
+		"packageSearch": &graphql.Field{
+			Type: graphql.NewList(packageUseType),
+			Args: graphql.FieldConfigArgument{"search": required(), "version": &graphql.ArgumentConfig{Type: graphql.String}},
+			Resolve: func(p graphql.ResolveParams) (interface{}, error) {
+				return packageSearch(p.Context, db, arg(p, "search"), arg(p, "version"))
 			},
 		},
 		"releaseCandidates": &graphql.Field{
