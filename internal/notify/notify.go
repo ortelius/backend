@@ -139,16 +139,15 @@ type state struct {
 
 type sender func(to, subject, body string) error
 
-// Start checks for new findings until ctx ends. It does nothing unless
-// NOTIFY_ENABLED is "true" and SMTP is configured, so that a developer's copy
-// pointed at real data does not email anyone.
+// Start checks for new findings until ctx ends. It needs SMTP to be
+// configured, and NOTIFY_ENABLED="false" turns it off.
 func Start(ctx context.Context, db database.DBConnection) {
-	if os.Getenv("NOTIFY_ENABLED") != "true" {
+	if os.Getenv("NOTIFY_ENABLED") == "false" {
 		return
 	}
 	config := auth.LoadEmailConfig()
 	if config.SMTPUsername == "" || config.SMTPPassword == "" {
-		log.Println("CVE notifications are enabled but email is not configured; not starting")
+		log.Println("CVE notifications: email is not configured; not starting")
 		return
 	}
 	send := func(to, subject, body string) error { return auth.SendEmail(config, to, subject, body) }

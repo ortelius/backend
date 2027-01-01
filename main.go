@@ -47,7 +47,7 @@ func main() {
 		}
 	}()
 
-	// 4. Email people about new CVEs (only when NOTIFY_ENABLED=true)
+	// 4. Email people about new CVEs (unless NOTIFY_ENABLED=false)
 	go notify.Start(ctx, db)
 
 	<-ctx.Done()
