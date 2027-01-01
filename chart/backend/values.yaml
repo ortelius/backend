@@ -39,6 +39,10 @@ githubSignin:
   clientId: ""
   clientSecret: ""
 
+# Email members about new CVEs. Needs smtp.enabled.
+notifications:
+  enabled: false
+
 # SMTP Configuration - Leave empty to disable email (invitations print to console)
 smtp:
   enabled: false

@@ -166,7 +166,7 @@ func InitializeDatabase() DBConnection {
 	//
 
 	collections = make(map[string]arangodb.Collection)
-	collectionNames := []string{"release", "sbom", "purl", "cve", "endpoint", "sync", "metadata", "cve_lifecycle", "users", "invitations", "roles", "orgs", "system_tracked_repos", "product", "release_stats", "software_collection"}
+	collectionNames := []string{"release", "sbom", "purl", "cve", "endpoint", "sync", "metadata", "cve_lifecycle", "users", "invitations", "roles", "orgs", "system_tracked_repos", "product", "release_stats", "software_collection", "notification_log"}
 
 	for _, collectionName := range collectionNames {
 		var col arangodb.Collection
@@ -272,6 +272,11 @@ func InitializeDatabase() DBConnection {
 		// used by the release-only ingestion pathway (IngestAllUndeployedReleases).
 		{Collection: "cve_lifecycle", IdxName: "lifecycle_release_tracking_sentinel",
 			IdxField: []string{"endpoint_name", "release_name", "introduced_version", "is_remediated"}, Unique: false},
+
+		// CVE notifications read the rows added since their last pass, and the
+		// findings still waiting to be sent.
+		{Collection: "cve_lifecycle", IdxName: "lifecycle_created_at", IdxField: []string{"created_at"}, Unique: false},
+		{Collection: "notification_log", IdxName: "notification_unsent", IdxField: []string{"sent_at", "tier"}, Unique: false},
 
 		// Sync indexes
 		{Collection: "sync", IdxName: "sync_endpoint_release",

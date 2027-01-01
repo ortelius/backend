@@ -272,9 +272,9 @@ const releaseTrackingEndpoint = "_release_tracking_"
 
 // DefaultSentinelHistoryVersions is the number of release versions retained for
 // release-only lifecycle history. The Released dashboard only needs a bounded
-// history window; retaining four versions prevents cve_lifecycle from growing
-// without bound while preserving the current release plus three predecessors.
-const DefaultSentinelHistoryVersions = 4
+// history window; retaining five versions prevents cve_lifecycle from growing
+// without bound while preserving the current release plus four predecessors.
+const DefaultSentinelHistoryVersions = 5
 
 type sentinelReleaseVersion struct {
 	Name      string    `json:"name"`
@@ -603,7 +603,7 @@ func pruneOldSentinelVersions(
 
 // resetSentinelRemediations clears derived remediation fields for the retained
 // window. ReconcileSentinelRemediationsLimited then recomputes them from the
-// current release2cve source of truth. With only four versions this is cheap and
+// current release2cve source of truth. With only five versions this is cheap and
 // makes repeated maintenance deterministic even if historical CVE edges change.
 func resetSentinelRemediations(ctx context.Context, db database.DBConnection, releaseName string) error {
 	query := `

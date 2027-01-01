@@ -11,6 +11,7 @@ import (
 	"github.com/ortelius/ortelius/v12/database"
 	"github.com/ortelius/ortelius/v12/internal/api"
 	"github.com/ortelius/ortelius/v12/internal/kafka"
+	"github.com/ortelius/ortelius/v12/internal/notify"
 )
 
 func main() {
@@ -45,6 +46,9 @@ func main() {
 			log.Println("Kafka processor initialized successfully.")
 		}
 	}()
+
+	// 4. Email people about new CVEs (only when NOTIFY_ENABLED=true)
+	go notify.Start(ctx, db)
 
 	<-ctx.Done()
 	log.Println("Shutting down ortelius...")

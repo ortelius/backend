@@ -89,6 +89,8 @@ func SetupRoutes(app *fiber.App, db database.DBConnection, schema graphql.Schema
 	authGroup.Post("/change-password", auth.RequireAuth(db), auth.ChangePassword(db))
 	authGroup.Post("/onboarding-complete", auth.RequireAuth(db), auth.CompleteOnboarding(db))
 	authGroup.Post("/refresh", auth.RefreshToken(db))
+	authGroup.Get("/notifications", auth.RequireAuth(db), auth.GetNotificationSettings(db))
+	authGroup.Put("/notifications", auth.RequireAuth(db), auth.SetNotificationSettings(db))
 
 	// GitHub Auth Routes (App-install flow - links repo access to an
 	// already-logged-in user; see github.go)

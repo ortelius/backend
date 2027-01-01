@@ -112,6 +112,8 @@ spec:
                   name: github-signin-creds
                   key: ClientSecret
             {{- if .Values.smtp.enabled }}
+            - name: NOTIFY_ENABLED
+              value: "{{ .Values.notifications.enabled }}"
             - name: SMTP_HOST
               value: "{{ .Values.smtp.host }}"
             - name: SMTP_PORT

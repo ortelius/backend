@@ -52,9 +52,14 @@ type User struct {
 	// GitHub App installation (intersected with what the installation can see);
 	// an absent/empty list means nothing is scanned. Set by OnboardRepos, pruned
 	// by RemoveRepos.
-	GitHubScannedRepos []string  `json:"github_scanned_repos,omitempty"`
-	CreatedAt          time.Time `json:"created_at"`
-	UpdatedAt          time.Time `json:"updated_at"`
+	GitHubScannedRepos []string `json:"github_scanned_repos,omitempty"`
+	// CVE notification emails: NotifyOff stops those about what the
+	// user is a member of; NotifyMonitored asks for those about monitored
+	// organizations.
+	NotifyOff       bool      `json:"notify_off"`
+	NotifyMonitored bool      `json:"notify_monitored"`
+	CreatedAt       time.Time `json:"created_at"`
+	UpdatedAt       time.Time `json:"updated_at"`
 }
 
 // NewUser creates a new user with default values
